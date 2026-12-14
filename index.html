@@ -81,6 +81,10 @@ details summary{cursor:pointer;color:var(--mute);margin-top:12px}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:10px 0}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#120d1c;padding:12px 20px;border-radius:14px;font-weight:600;z-index:10;max-width:90vw;text-align:center}
 .toast.win{background:var(--sun);font:800 22px Rubik}
+.vote{margin-top:14px;font-weight:600}
+.vote .bar{margin:8px 0 0}
+#pVote button.sel{background:var(--hot);color:#fff}
+#pVote button.sel#vStay{background:var(--ok);color:#06281a}
 .verdict{font:800 24px Rubik;margin:8px 0}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -161,6 +165,10 @@ details summary{cursor:pointer;color:var(--mute);margin-top:12px}
           </div>
           <div class="small" id="nowCount">0 de 0</div>
         </div>
+        <div class="vote">
+          <div id="voteTxt">Los jugadores podrán votar cuando suene una canción</div>
+          <div class="bar"><b id="voteBar" style="background:var(--sun)"></b></div>
+        </div>
         <div id="embedHost" style="margin-top:14px"><div id="embedEl"></div></div>
         <div class="row" style="margin-top:4px">
           <div style="flex:1 1 150px"><label for="clipSel">Duración de cada canción</label><select id="clipSel"><option value="0">Canción entera</option><option value="20">20 s</option><option value="30">30 s</option><option value="45">45 s</option><option value="60">60 s</option><option value="90">90 s</option></select></div>
@@ -209,6 +217,12 @@ details summary{cursor:pointer;color:var(--mute);margin-top:12px}
       <div class="small" id="pPlayed"></div>
     </div>
     <div id="pWait" class="panel">Conectando con la sala…</div>
+    <div id="pVote" class="panel" hidden>
+      <div class="row" style="justify-content:space-between">
+        <b>¿Qué hacemos con esta canción?</b>
+        <span class="row"><button id="vSkip">Saltar ⏭</button><button id="vStay">Seguir escuchando</button></span>
+      </div>
+    </div>
     <div id="pCard" class="card" hidden></div>
     <div class="row" id="pBtns" hidden>
       <button class="sun" id="btnLinea" style="flex:1">¡Línea!</button>
@@ -262,8 +276,7 @@ function confirm2(btn, fn){
 async function copy(text){ try { await navigator.clipboard.writeText(text); toast('Copiado'); } catch { toast(text); } }
 
 // ================= REPRODUCTOR (Spotify Embed, sin iniciar sesión en la web) =================
-let embed = null, embedApi = null, pendingPlay = false, isPlaying = false, lastAdvance = 0;
-function loadEmbedApi(){
+let embed = null, embedApi = null, pendingPlay = false, isPlaying = false, lastAdvance = 0;function loadEmbedApi(){
   if (embedApi) return embedApi;
   embedApi = new Promise(res => {
     window.onSpotifyIframeApiReady = api => res(api);
@@ -309,6 +322,15 @@ function renderPlayBtn(){ $('#btnPlay').textContent = isPlaying ? '❚❚' : '�
 let S = ls.get('bm_dj');
 if (S && S.songs?.some(s => s.uri === undefined)) S = null; // estado antiguo incompatible
 let peer = null, conns = new Map(), claims = [];
+const votes = new Map(); // jugador -> true (saltar) / false (seguir), solo para la canción actual
+function renderVotes(){
+  let yes = 0, no = 0;
+  for (const [p, v] of votes) if (conns.has(p)) v ? yes++ : no++;
+  const n = conns.size;
+  $('#voteTxt').textContent = S.current == null ? 'Los jugadores podrán votar cuando suene una canción'
+    : `${yes} de ${n} jugadores quieren saltar${no ? ` · ${no} quieren seguir` : ''}`;
+  $('#voteBar').style.width = n ? (yes / n * 100) + '%' : '0';
+}
 const saveDJ = () => ls.set('bm_dj', S);
 
 function freshState(){
@@ -317,8 +339,7 @@ function freshState(){
 function openDJ(fresh){
   view('dj');
   $('#djCode').textContent = S.code; $('#tag').textContent = 'DJ · sala ' + S.code;
-  $('#clipSel').value = S.clip; $('#autoNext').checked = S.autoNext;
-  renderCellsSel(); renderNow(); renderHistory(); renderPlayers(); renderGame();
+  $('#clipSel').value = S.clip; $('#autoNext').checked = S.autoNext;  renderCellsSel(); renderNow(); renderHistory(); renderPlayers(); renderGame();
   startHost(fresh);
   if (S.songs.some(s => s.uri)) controller(S.songs[S.current ?? 0]?.uri || S.songs[0].uri);
 }
@@ -355,6 +376,8 @@ function onDJMsg(c, m){
     conns.set(pid, c);
     S.players[pid] = {...(S.players[pid] || {}), name};
     deal(pid); saveDJ(); sendCard(pid); renderPlayers();
+  } else if (m.t === 'vote' && c.pid && S.started && S.current != null && m.n === S.played.length) {
+    votes.set(c.pid, !!m.skip); renderVotes();
   } else if (m.t === 'claim' && c.pid && S.started) {
     const kind = m.kind === 'linea' ? 'linea' : 'bingo';
     const marks = Array.isArray(m.marks) ? m.marks.filter(n => Number.isInteger(n)).slice(0, 25) : [];
@@ -407,7 +430,7 @@ async function loadPlaylist(){
       const k = (t.title + '|' + t.artist).toLowerCase();
       if (!t.uri || seen.has(t.uri) || seen.has(k)) continue;
       seen.add(t.uri); seen.add(k);
-      songs.push({uri:String(t.uri), title:String(t.title), artist:String(t.artist)});
+      songs.push({uri:String(t.uri), title:String(t.title), artist:String(t.artist), dur:+t.dur || 0});
     }
     if (songs.length < 6) throw new Error('La lista necesita al menos 6 canciones.');
     setSongs(songs, String(j.name || 'Playlist'), /^https:\/\//.test(j.cover || '') ? j.cover : '', j.capped ? ' (Spotify solo deja leer las 100 primeras)' : '');
@@ -428,7 +451,7 @@ function loadManual(){
 function newGame(){
   S.cells = +$('#cellsSel').value; S.round++; S.started = true;
   S.order = shuffle(range(S.songs.length)); S.pos = 0; S.played = []; S.current = null;
-  claims = []; curClaim = null; $('#claimModal').hidden = true;
+  votes.clear(); claims = []; curClaim = null; $('#claimModal').hidden = true;
   for (const pid in S.players) deal(pid);
   saveDJ(); for (const pid of conns.keys()) sendCard(pid);
   renderGame(); renderNow(); renderHistory(); renderPlayers();
@@ -439,7 +462,7 @@ function nextSong(){
   if (S.pos >= S.order.length) { toast('Ya han sonado todas las canciones'); return; }
   lastAdvance = Date.now();
   const i = S.order[S.pos++]; S.played.push(i); S.current = i; saveDJ();
-  renderNow(); renderHistory(); broadcast({t:'tick', played:S.played.length});
+  votes.clear(); renderNow(); renderHistory(); broadcast({t:'tick', played:S.played.length});
   playSong(i);
 }
 function renderNow(){
@@ -449,6 +472,7 @@ function renderNow(){
   const cv = $('#nowCover'); cv.style.backgroundImage = S.cover ? `url("${S.cover}")` : ''; cv.textContent = S.cover ? '' : '♪';
   $('#nowCount').textContent = `${S.played.length} de ${S.songs.length}`;
   $('#embedHost').hidden = !S.songs.some(x => x.uri);
+  renderVotes();
   $('#nowBar').style.width = '0';
 }
 function renderHistory(){
@@ -466,6 +490,7 @@ function renderPlayers(){
     const p = S.players[pid];
     return `<li><span class="dot ${conns.has(pid) ? '' : 'off'}"></span><span class="x"><b>${esc(p.name)}</b><span>${p.round === S.round && S.started ? 'Tiene cartón' : 'Esperando cartón'}</span></span>${p.card && p.round === S.round ? `<button data-check="${esc(pid)}">Ver cartón</button>` : ''}</li>`;
   }).join('') : '<li class="small">Nadie todavía. Comparte el código.</li>';
+  renderVotes();
 }
 
 // Revisión de cantos
@@ -510,7 +535,7 @@ function pWait(t){ $('#pWait').hidden = false; $('#pWait').textContent = t; }
 function join(code, name){
   P = {code, name}; ls.set('bm_last', P); leaving = false; everConnected = false;
   view('player'); $('#pName').textContent = name; $('#pInfo').textContent = 'Sala ' + code; $('#tag').textContent = 'Jugando · sala ' + code;
-  pWait('Conectando con la sala…'); $('#pCard').hidden = $('#pBtns').hidden = true;
+  pWait('Conectando con la sala…'); $('#pCard').hidden = $('#pBtns').hidden = $('#pVote').hidden = true;
   pPeer = new Peer();
   pPeer.on('open', connectP);
   pPeer.on('error', e => {
@@ -535,16 +560,34 @@ function connectP(){
 }
 function onPMsg(m){
   if (!m || typeof m !== 'object') return;
-  if (m.t === 'wait') { pCard = null; pWait('Estás dentro. Espera a que el DJ reparta los cartones.'); $('#pCard').hidden = $('#pBtns').hidden = true; }
+  if (m.t === 'wait') { pCard = null; $('#pVote').hidden = true; pWait('Estás dentro. Espera a que el DJ reparta los cartones.'); $('#pCard').hidden = $('#pBtns').hidden = true; }
   else if (m.t === 'card' && Array.isArray(m.cells)) { pCard = m; renderPCard(); setPlayed(m.played); }
-  else if (m.t === 'tick') setPlayed(m.played);
+  else if (m.t === 'tick') setPlayed(m.played, m.reset);
   else if (m.t === 'result') {
     const what = m.kind === 'linea' ? 'línea' : 'BINGO';
     toast(m.ok ? `¡${String(m.name)} ha cantado ${what}!` : `${String(m.name)} cantó ${what}, pero no era válido`, m.ok);
     if (m.pid === pid) claimLock = 0;
   } else if (m.t === 'closed') { leave(); $('#joinErr').textContent = 'El DJ ha cerrado la sala.'; }
 }
-function setPlayed(n){ $('#pPlayed').textContent = +n ? `Han sonado ${+n} canciones` : 'Aún no ha sonado ninguna'; }
+let pPlayedN = 0, myVote = null, voteTag = null;
+function setPlayed(n, tag){
+  n = +n || 0;
+  if (n !== pPlayedN || (tag && tag !== voteTag)) myVote = null; // canción nueva: voto a cero
+  pPlayedN = n; if (tag) voteTag = tag;
+  $('#pPlayed').textContent = n ? `Han sonado ${n} canciones` : 'Aún no ha sonado ninguna';
+  renderPVote();
+}
+function renderPVote(){
+  $('#pVote').hidden = !pCard || !pPlayedN;
+  $('#vSkip').classList.toggle('sel', myVote === true);
+  $('#vStay').classList.toggle('sel', myVote === false);
+  $('#vSkip').setAttribute('aria-pressed', myVote === true);
+  $('#vStay').setAttribute('aria-pressed', myVote === false);
+}
+function vote(skip){
+  if (!pConn?.open) { toast('No estás conectado a la sala'); return; }
+  myVote = skip; pConn.send({t:'vote', skip, n:pPlayedN}); renderPVote();
+}
 function renderPCard(){
   const marks = new Set(ls.get(marksKey()) || []), cols = +pCard.cols || 4;
   const card = $('#pCard'); card.style.setProperty('--c', cols);
@@ -596,7 +639,8 @@ $('#autoNext').onchange = e => { S.autoNext = e.target.checked; saveDJ(); };
 $('#histSearch').oninput = renderHistory;
 $('#history').onclick = e => {
   const b = e.target.closest('[data-replay]'); if (!b) return;
-  S.current = +b.dataset.replay; lastAdvance = Date.now(); renderNow(); playSong(S.current);
+  S.current = +b.dataset.replay; lastAdvance = Date.now(); votes.clear(); renderNow(); playSong(S.current);
+  broadcast({t:'tick', played:S.played.length, reset:Date.now()});
 };
 $('#players').onclick = e => { const b = e.target.closest('[data-check]'); if (b && !curClaim) reviewCard(b.dataset.check, null, []); };
 $('#cmOk').onclick = () => resolveClaim(true);
@@ -612,6 +656,8 @@ $('#pCard').onclick = e => {
   marks.has(n) ? marks.delete(n) : marks.add(n); ls.set(marksKey(), [...marks]);
   b.classList.toggle('on', marks.has(n)); b.setAttribute('aria-pressed', marks.has(n));
 };
+$('#vSkip').onclick = () => vote(true);
+$('#vStay').onclick = () => vote(false);
 $('#btnLinea').onclick = () => claim('linea');
 $('#btnBingo').onclick = () => claim('bingo');
 $('#btnLeave').onclick = e => confirm2(e.target, leave);
