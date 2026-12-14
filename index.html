@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bingo musical</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#120d1c;--panel:#1d1630;--line:#352a52;--ink:#f6f2ff;--mute:#b4a9cf;--hot:#ff3d68;--sun:#ffd23f;--ok:#2ee59d;--bad:#ff5a5a;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Rubik,system-ui,sans-serif;line-height:1.05;margin:0}
+h2{font-size:20px;margin-bottom:12px}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:0 18px;background:var(--line);font-weight:600}
+button:hover{filter:brightness(1.15)}
+button:disabled{opacity:.45;cursor:not-allowed;filter:none}
+button.hot{background:var(--hot);color:#fff}
+button.sun{background:var(--sun);color:#1a1300}
+button.ghost{background:transparent;border:1px solid var(--line)}
+input,select,textarea{background:#0e0a17;border:1px solid var(--line);border-radius:12px;min-height:44px;padding:8px 12px;width:100%}
+textarea{min-height:120px;resize:vertical}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>input{flex:1 1 180px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+.top{border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;justify-content:space-between;align-items:center;min-height:60px;gap:12px}
+.logo{font:800 20px Rubik,sans-serif;display:flex;gap:8px;align-items:center}
+.logo i{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle,var(--hot) 0 22%,#000 24% 100%);box-shadow:0 0 0 2px var(--hot)}
+.small{font-size:14px;color:var(--mute)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:32px;align-items:center;padding:40px 0}
+.hero h1{font-size:clamp(40px,7vw,72px);font-weight:800}
+.hero h1 span{color:var(--sun)}
+.hero p{color:var(--mute);max-width:52ch}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:24px}
+.art svg{width:100%;height:auto;display:block}
+@media(max-width:800px){.hero{grid-template-columns:minmax(0,1fr)}.art{order:-1;max-width:340px;margin:0 auto}}
+.djgrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;padding:24px 0 60px}
+.djgrid>div{display:grid;gap:18px;align-content:start}
+@media(max-width:900px){.djgrid{grid-template-columns:minmax(0,1fr)}}
+.code{font:800 clamp(44px,9vw,64px) Rubik,sans-serif;letter-spacing:.12em;color:var(--sun)}
+.now{display:grid;grid-template-columns:96px minmax(0,1fr);gap:16px;align-items:center}
+.cover{width:96px;height:96px;border-radius:12px;background:#0e0a17 center/cover;display:grid;place-items:center;font:800 32px Rubik;color:var(--hot)}
+.now .t{font:700 22px Rubik,sans-serif}
+.bar{height:8px;background:#0e0a17;border-radius:4px;overflow:hidden;margin:14px 0}
+.bar b{display:block;height:100%;width:0;background:var(--hot);transition:width .8s linear}
+.ctrls button{font-size:18px;min-width:56px}
+#embedHost iframe{border-radius:12px;display:block;width:100%}
+.list{list-style:none;margin:0;padding:0;max-height:420px;overflow:auto}
+.list li{display:flex;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line)}
+.list li .n{font:700 14px Rubik;color:var(--sun);width:32px;flex:none}
+.list li .x{flex:1}
+.list li .x b{display:block;font-weight:600}
+.list li .x span{font-size:14px;color:var(--mute)}
+.list li button{min-height:36px;padding:0 10px;font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--ok);flex:none}
+.dot.off{background:#5b5275}
+.msg{font-size:14px;margin-top:8px;color:var(--mute)}
+.msg.err{color:var(--bad)}
+details summary{cursor:pointer;color:var(--mute);margin-top:12px}
+.card{display:grid;grid-template-columns:repeat(var(--c),minmax(0,1fr));gap:8px;background:var(--sun);padding:10px;border-radius:18px}
+.cell{min-height:92px;background:#fff;color:#1a1326;border-radius:10px;padding:8px 6px;display:flex;flex-direction:column;justify-content:center;text-align:center;font-weight:600;font-size:14px;line-height:1.2;overflow-wrap:anywhere;position:relative}
+.cell span{font-weight:400;font-size:12.5px;color:#5c5470;margin-top:4px}
+.cell.on{background:var(--hot);color:#fff}
+.cell.on span{color:#ffe3ea}
+.cell.on::after{content:"";position:absolute;inset:6px;border:3px solid #fff;border-radius:50%;opacity:.55}
+.card.mini .cell{min-height:56px;font-size:12px}
+.cell.p{box-shadow:inset 0 0 0 4px var(--ok)}
+.cell.on.np{background:var(--bad)}
+@media(max-width:520px){.cell{min-height:76px;font-size:13px}.cell span{display:none}}
+.pl{padding:24px 0 60px;display:grid;gap:16px;max-width:760px;margin:0 auto}
+.status{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
+.big{font:800 28px Rubik}
+.modal{position:fixed;inset:0;background:#000a;display:grid;place-items:center;padding:16px;z-index:9}
+.modal .panel{width:min(560px,100%);max-height:90vh;overflow:auto}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:10px 0}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#120d1c;padding:12px 20px;border-radius:14px;font-weight:600;z-index:10;max-width:90vw;text-align:center}
+.toast.win{background:var(--sun);font:800 22px Rubik}
+.verdict{font:800 24px Rubik;margin:8px 0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><div class="logo"><i></i>Bingo musical</div><span id="tag" class="small"></span></div></header>
+
+<!-- INICIO -->
+<main id="home" class="wrap">
+  <section class="hero">
+    <div>
+      <h1>Escucha, reconoce<br>y canta <span>¡bingo!</span></h1>
+      <p>Una persona hace de DJ con una playlist de Spotify. El resto recibe un cartón con canciones y las tacha cuando suenan.</p>
+      <div id="restore" class="panel" hidden style="margin-top:20px">
+        <div class="row" style="justify-content:space-between"><span>Tienes una sala abierta: <b id="restoreCode"></b></span>
+        <span class="row"><button class="sun" id="btnRestore">Volver como DJ</button><button class="ghost" id="btnForget">Cerrarla</button></span></div>
+      </div>
+      <div class="choices">
+        <div class="panel">
+          <h2>Crear sala</h2>
+          <p class="small">Serás el DJ: eliges la playlist, controlas la música y revisas los bingos. No juegas.</p>
+          <button class="hot" id="btnCreate" style="width:100%">Crear sala</button>
+        </div>
+        <form class="panel" id="joinForm">
+          <h2>Unirme</h2>
+          <label for="jCode">Código de sala</label>
+          <input id="jCode" maxlength="5" autocomplete="off" style="text-transform:uppercase;letter-spacing:.2em" required>
+          <label for="jName">Tu nombre</label>
+          <input id="jName" maxlength="24" required>
+          <button class="sun" style="width:100%;margin-top:14px">Entrar</button>
+          <div class="msg err" id="joinErr"></div>
+        </form>
+      </div>
+    </div>
+    <div class="art" aria-hidden="true">
+      <svg viewBox="0 0 400 400">
+        <circle cx="200" cy="200" r="180" fill="#0a0710"/>
+        <g fill="none" stroke="#2a2140" stroke-width="2"><circle cx="200" cy="200" r="160"/><circle cx="200" cy="200" r="140"/><circle cx="200" cy="200" r="120"/><circle cx="200" cy="200" r="100"/><circle cx="200" cy="200" r="80"/></g>
+        <path d="M200 20a180 180 0 0 1 150 80" stroke="#ff3d6855" stroke-width="10" fill="none"/>
+        <circle cx="200" cy="200" r="56" fill="#ff3d68"/><circle cx="200" cy="200" r="7" fill="#0a0710"/>
+        <text x="200" y="186" text-anchor="middle" font-family="Rubik" font-weight="800" font-size="16" fill="#fff">BINGO</text>
+        <text x="200" y="226" text-anchor="middle" font-family="Rubik" font-weight="700" font-size="11" fill="#fff">MUSICAL</text>
+        <g font-family="Rubik" font-weight="800" text-anchor="middle">
+          <circle cx="330" cy="320" r="44" fill="#ffd23f"/><circle cx="330" cy="320" r="26" fill="#fff"/><text x="330" y="329" font-size="24" fill="#1a1300">17</text>
+          <circle cx="70" cy="330" r="34" fill="#2ee59d"/><circle cx="70" cy="330" r="20" fill="#fff"/><text x="70" y="337" font-size="19" fill="#06281a">5</text>
+          <circle cx="352" cy="70" r="28" fill="#ff3d68"/><circle cx="352" cy="70" r="16" fill="#fff"/><text x="352" y="76" font-size="15" fill="#3a0010">42</text>
+        </g>
+        <g fill="#ffd23f"><path d="M60 80v-36l30-6v32" stroke="#ffd23f" stroke-width="5" fill="none"/><circle cx="52" cy="82" r="9"/><circle cx="82" cy="72" r="9"/></g>
+      </svg>
+    </div>
+  </section>
+</main>
+
+<!-- DJ -->
+<main id="dj" class="wrap" hidden>
+  <div class="djgrid">
+    <div>
+      <section class="panel">
+        <div class="row" style="justify-content:space-between;align-items:flex-end">
+          <div><div class="small">Código de la sala</div><div class="code" id="djCode"></div></div>
+          <div class="row"><button id="btnCopyCode">Copiar código</button><button id="btnCopyLink">Copiar enlace</button></div>
+        </div>
+        <div class="msg" id="netMsg">Conectando…</div>
+      </section>
+
+      <section class="panel">
+        <h2>Ahora suena</h2>
+        <div class="now">
+          <div class="cover" id="nowCover">♪</div>
+          <div><div class="t" id="nowTitle">Nada todavía</div><div class="small" id="nowArtist">Pulsa siguiente para empezar</div></div>
+        </div>
+        <div class="bar"><b id="nowBar"></b></div>
+        <div class="row ctrls" style="justify-content:space-between">
+          <div class="row">
+            <button id="btnRestart" title="Desde el principio" aria-label="Desde el principio">⟲</button>
+            <button class="hot" id="btnPlay" title="Reproducir / pausar" aria-label="Reproducir o pausar">▶</button>
+            <button class="sun" id="btnNext">Siguiente ⏭</button>
+          </div>
+          <div class="small" id="nowCount">0 de 0</div>
+        </div>
+        <div id="embedHost" style="margin-top:14px"><div id="embedEl"></div></div>
+        <div class="row" style="margin-top:4px">
+          <div style="flex:1 1 150px"><label for="clipSel">Duración de cada canción</label><select id="clipSel"><option value="0">Canción entera</option><option value="20">20 s</option><option value="30">30 s</option><option value="45">45 s</option><option value="60">60 s</option><option value="90">90 s</option></select></div>
+          <label class="row" style="flex:none;margin-top:30px;color:var(--ink)"><input type="checkbox" id="autoNext" style="width:22px;min-height:22px"> Pasar sola a la siguiente</label>
+        </div>
+        <div class="msg" id="playMsg">Si solo suenan 30 segundos de cada canción, inicia sesión en open.spotify.com en este navegador y recarga la página.</div>
+      </section>
+
+      <section class="panel">
+        <h2>Partida</h2>
+        <label for="plUrl" style="margin-top:0">Link público de una playlist o álbum de Spotify</label>
+        <div class="row"><input id="plUrl" placeholder="https://open.spotify.com/playlist/…"><button id="btnLoad">Cargar</button></div>
+        <details><summary>O escribir la lista a mano</summary>
+          <label for="manual">Una canción por línea: Título - Artista</label>
+          <textarea id="manual"></textarea>
+          <button id="btnManual" style="margin-top:8px">Usar esta lista</button>
+        </details>
+        <div class="msg" id="plMsg"></div>
+        <label for="cellsSel">Casillas por cartón</label>
+        <select id="cellsSel"></select>
+        <div class="row" style="margin-top:16px"><button class="sun" id="btnNew">Nueva partida y repartir cartones</button></div>
+        <div class="msg" id="gameMsg"></div>
+      </section>
+    </div>
+
+    <div>
+      <section class="panel">
+        <h2>Jugadores <span class="small" id="plCount"></span></h2>
+        <ul class="list" id="players"><li class="small">Nadie todavía. Comparte el código.</li></ul>
+      </section>
+      <section class="panel">
+        <h2>Historial <span class="small" id="histCount"></span></h2>
+        <input id="histSearch" placeholder="Buscar canción o artista" aria-label="Buscar en el historial">
+        <ul class="list" id="history" style="margin-top:8px"></ul>
+      </section>
+      <button class="ghost" id="btnClose">Cerrar sala</button>
+    </div>
+  </div>
+</main>
+
+<!-- JUGADOR -->
+<main id="player" class="wrap" hidden>
+  <div class="pl">
+    <div class="status">
+      <div><div class="small" id="pInfo"></div><div class="big" id="pName"></div></div>
+      <div class="small" id="pPlayed"></div>
+    </div>
+    <div id="pWait" class="panel">Conectando con la sala…</div>
+    <div id="pCard" class="card" hidden></div>
+    <div class="row" id="pBtns" hidden>
+      <button class="sun" id="btnLinea" style="flex:1">¡Línea!</button>
+      <button class="hot" id="btnBingo" style="flex:1">¡BINGO!</button>
+    </div>
+    <p class="small">Toca una casilla cuando reconozcas la canción. El DJ comprobará tu cartón cuando cantes.</p>
+    <button class="ghost" id="btnLeave">Salir de la sala</button>
+  </div>
+</main>
+
+<div class="modal" id="claimModal" hidden>
+  <div class="panel">
+    <div class="small" id="cmKind"></div>
+    <h2 id="cmName"></h2>
+    <div class="verdict" id="cmVerdict"></div>
+    <div class="legend"><span>Borde verde: ya sonó</span><span>Rosa: marcada</span><span>Rojo: marcada sin haber sonado</span></div>
+    <div class="card mini" id="cmCard"></div>
+    <div class="row" style="margin-top:14px"><button class="sun" id="cmOk" style="flex:1">Válido</button><button id="cmNo" style="flex:1">No válido</button></div>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+{
+const PFX = 'bingomusical-v1-';
+const CELL_OPTS = [[6,3],[9,3],[12,4],[15,5],[16,4],[20,5],[25,5]];
+const BASE = location.origin + location.pathname;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls = {
+  get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k){ try { localStorage.removeItem(k); } catch {} }
+};
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const range = n => Array.from({length:n}, (_, i) => i);
+const colsFor = n => (CELL_OPTS.find(o => o[0] === n) || [n, Math.ceil(Math.sqrt(n))])[1];
+const newCode = () => range(5).map(() => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+const randId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+
+let toastT;
+function toast(text, win){ const t = $('#toast'); t.textContent = text; t.className = 'toast' + (win ? ' win' : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, win ? 6000 : 3500); }
+function view(id){ for (const v of ['home','dj','player']) $('#' + v).hidden = v !== id; window.scrollTo(0, 0); }
+function confirm2(btn, fn){
+  if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.txt; fn(); return; }
+  btn.dataset.txt = btn.textContent; btn.dataset.armed = 1; btn.textContent = '¿Seguro? Pulsa otra vez';
+  setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.txt; } }, 4000);
+}
+async function copy(text){ try { await navigator.clipboard.writeText(text); toast('Copiado'); } catch { toast(text); } }
+
+// ================= REPRODUCTOR (Spotify Embed, sin iniciar sesión en la web) =================
+let embed = null, embedApi = null, pendingPlay = false, isPlaying = false, lastAdvance = 0;
+function loadEmbedApi(){
+  if (embedApi) return embedApi;
+  embedApi = new Promise(res => {
+    window.onSpotifyIframeApiReady = api => res(api);
+    const s = document.createElement('script');
+    s.src = 'https://open.spotify.com/embed/iframe-api/v1'; s.async = true; s.onerror = () => res(null);
+    document.head.appendChild(s);
+  });
+  return embedApi;
+}
+async function controller(uri){
+  if (embed) return embed;
+  const api = await loadEmbedApi();
+  if (!api) { $('#playMsg').textContent = 'No se pudo cargar el reproductor de Spotify. Revisa la conexión y recarga.'; return null; }
+  return new Promise(res => api.createController($('#embedEl'), {uri, width:'100%', height:152}, c => {
+    embed = c;
+    c.addListener('ready', () => { if (pendingPlay) { pendingPlay = false; c.play(); } });
+    c.addListener('playback_update', onPlayback);
+    res(c);
+  }));
+}
+async function playSong(i){
+  const s = S.songs[i]; if (!s?.uri) return;
+  const fresh = !embed;
+  pendingPlay = true;
+  const c = await controller(s.uri); if (!c) return;
+  if (!fresh) c.loadUri(s.uri);
+  setTimeout(() => { if (pendingPlay) { pendingPlay = false; c.play(); } }, 1500);
+}
+function onPlayback(e){
+  const d = e?.data; if (!d) return;
+  isPlaying = !d.isPaused; renderPlayBtn();
+  const s = S?.songs[S.current];
+  if (!s || d.playingURI && d.playingURI !== s.uri) return;
+  if (d.duration > 0) $('#nowBar').style.width = Math.min(100, d.position / d.duration * 100) + '%';
+  if (S.autoNext && !d.isPaused && d.duration > 0 && Date.now() - lastAdvance > 4000) {
+    const lim = S.clip ? Math.min(S.clip * 1000, d.duration - 1200) : d.duration - 1200;
+    if (d.position >= lim) nextSong();
+  }
+}
+function renderPlayBtn(){ $('#btnPlay').textContent = isPlaying ? '❚❚' : '▶'; }
+
+// ================= DJ =================
+let S = ls.get('bm_dj');
+if (S && S.songs?.some(s => s.uri === undefined)) S = null; // estado antiguo incompatible
+let peer = null, conns = new Map(), claims = [];
+const saveDJ = () => ls.set('bm_dj', S);
+
+function freshState(){
+  return {code:newCode(), songs:[], playlistName:'', cover:'', cells:16, order:[], pos:0, played:[], current:null, round:0, started:false, players:{}, clip:0, autoNext:false};
+}
+function openDJ(fresh){
+  view('dj');
+  $('#djCode').textContent = S.code; $('#tag').textContent = 'DJ · sala ' + S.code;
+  $('#clipSel').value = S.clip; $('#autoNext').checked = S.autoNext;
+  renderCellsSel(); renderNow(); renderHistory(); renderPlayers(); renderGame();
+  startHost(fresh);
+  if (S.songs.some(s => s.uri)) controller(S.songs[S.current ?? 0]?.uri || S.songs[0].uri);
+}
+function startHost(fresh){
+  if (peer) peer.destroy();
+  setNet('Abriendo sala…');
+  peer = new Peer(PFX + S.code.toLowerCase());
+  peer.on('open', () => setNet('Sala abierta. Los jugadores ya pueden entrar con el código.'));
+  peer.on('connection', setupConn);
+  peer.on('disconnected', () => { if (!peer.destroyed) { setNet('Reconectando…'); setTimeout(() => peer && !peer.destroyed && peer.reconnect(), 1500); } });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id') {
+      if (fresh) { S.code = newCode(); saveDJ(); $('#djCode').textContent = S.code; $('#tag').textContent = 'DJ · sala ' + S.code; startHost(true); }
+      else { setNet('Recuperando la sala…'); setTimeout(() => startHost(false), 4000); }
+    } else if (['network','server-error','socket-error','socket-closed'].includes(e.type)) {
+      setNet('Sin conexión con el servidor. Reintentando…', true); setTimeout(() => S && startHost(fresh), 5000);
+    }
+  });
+}
+function setNet(t, err){ const m = $('#netMsg'); m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); }
+function setupConn(c){
+  c.on('data', m => onDJMsg(c, m));
+  c.on('close', () => { if (c.pid && conns.get(c.pid) === c) { conns.delete(c.pid); renderPlayers(); } });
+}
+function send(c, m){ try { if (c?.open) c.send(m); } catch {} }
+function broadcast(m){ for (const c of conns.values()) send(c, m); }
+function onDJMsg(c, m){
+  if (!S || !m || typeof m !== 'object') return;
+  if (m.t === 'hello') {
+    const pid = String(m.pid || '').slice(0, 40); if (!pid) return;
+    const name = String(m.name || '').trim().slice(0, 24) || 'Jugador';
+    c.pid = pid;
+    const old = conns.get(pid); if (old && old !== c) try { old.close(); } catch {}
+    conns.set(pid, c);
+    S.players[pid] = {...(S.players[pid] || {}), name};
+    deal(pid); saveDJ(); sendCard(pid); renderPlayers();
+  } else if (m.t === 'claim' && c.pid && S.started) {
+    const kind = m.kind === 'linea' ? 'linea' : 'bingo';
+    const marks = Array.isArray(m.marks) ? m.marks.filter(n => Number.isInteger(n)).slice(0, 25) : [];
+    if (claims.some(x => x.pid === c.pid) || curClaim?.pid === c.pid) return;
+    claims.push({pid:c.pid, kind, marks}); showClaim();
+  }
+}
+function deal(pid){
+  const p = S.players[pid];
+  if (S.started && p.round !== S.round) { p.card = shuffle(range(S.songs.length)).slice(0, S.cells); p.round = S.round; }
+}
+function sendCard(pid){
+  const c = conns.get(pid), p = S.players[pid];
+  if (!S.started || !p.card) return send(c, {t:'wait'});
+  send(c, {t:'card', round:S.round, code:S.code, cols:colsFor(S.cells), cells:p.card.map(i => ({t:S.songs[i].title, a:S.songs[i].artist})), played:S.played.length});
+}
+
+function renderCellsSel(){
+  const n = S.songs.length;
+  $('#cellsSel').innerHTML = CELL_OPTS.map(([v, c]) => `<option value="${v}" ${n && v > n ? 'disabled' : ''}>${v} casillas (${v / c} × ${c})${n && v > n ? ' · faltan canciones' : ''}</option>`).join('');
+  $('#cellsSel').value = S.cells;
+}
+function renderGame(extra){
+  const n = S.songs.length, m = $('#plMsg');
+  m.className = 'msg';
+  m.textContent = n ? `Lista cargada: ${S.playlistName || 'manual'} · ${n} canciones${extra || ''}` : 'Pega el link de una playlist pública y pulsa Cargar.';
+  $('#gameMsg').textContent = !n ? '' : S.started ? `Partida ${S.round} en marcha: ${S.cells} casillas por cartón.` : 'Pulsa "Nueva partida" para repartir los cartones.';
+  $('#btnNew').disabled = !n || S.cells > n;
+  $('#btnNext').disabled = !S.started;
+}
+function setSongs(songs, name, cover, extra){
+  S.songs = songs; S.playlistName = name; S.cover = cover || ''; S.started = false; S.played = []; S.order = []; S.pos = 0; S.current = null;
+  if (S.cells > songs.length) S.cells = CELL_OPTS.filter(o => o[0] <= songs.length).pop()?.[0] || S.cells;
+  saveDJ(); broadcast({t:'wait'}); renderCellsSel(); renderGame(extra); renderNow(); renderHistory();
+  if (songs[0]?.uri) controller(songs[0].uri);
+}
+function plError(t){ const m = $('#plMsg'); m.className = 'msg err'; m.textContent = t; }
+async function loadPlaylist(){
+  const m = $('#plUrl').value.match(/(playlist|album)[\/:]([A-Za-z0-9]{22})/);
+  if (!m) return plError('Pega un link de playlist o álbum de Spotify (open.spotify.com/playlist/…)');
+  $('#plMsg').className = 'msg'; $('#plMsg').textContent = 'Cargando…'; $('#btnLoad').disabled = true;
+  try {
+    let r;
+    try { r = await fetch(`api/playlist?type=${m[1]}&id=${m[2]}`); }
+    catch { throw new Error('No se pudo contactar con el servidor. Esto solo funciona con la web publicada (Vercel), no abriendo el archivo.'); }
+    let j = null; try { j = await r.json(); } catch {}
+    if (!r.ok || !j) throw new Error(j?.error || 'El servidor no ha respondido bien. ¿Está publicada la carpeta api?');
+    const songs = [], seen = new Set();
+    for (const t of j.tracks || []) {
+      const k = (t.title + '|' + t.artist).toLowerCase();
+      if (!t.uri || seen.has(t.uri) || seen.has(k)) continue;
+      seen.add(t.uri); seen.add(k);
+      songs.push({uri:String(t.uri), title:String(t.title), artist:String(t.artist)});
+    }
+    if (songs.length < 6) throw new Error('La lista necesita al menos 6 canciones.');
+    setSongs(songs, String(j.name || 'Playlist'), /^https:\/\//.test(j.cover || '') ? j.cover : '', j.capped ? ' (Spotify solo deja leer las 100 primeras)' : '');
+  } catch (e) { plError(e.message || String(e)); }
+  $('#btnLoad').disabled = false;
+}
+function loadManual(){
+  const songs = [], seen = new Set();
+  for (const line of $('#manual').value.split('\n')) {
+    const l = line.trim(); if (!l) continue;
+    const [title, ...rest] = l.split(/\s+[-–—]\s+/);
+    const s = {uri:'', title:title.trim(), artist:rest.join(' - ').trim()};
+    const k = (s.title + '|' + s.artist).toLowerCase(); if (seen.has(k)) continue; seen.add(k); songs.push(s);
+  }
+  if (songs.length < 6) return plError('Escribe al menos 6 canciones.');
+  setSongs(songs, 'Lista manual', '');
+}
+function newGame(){
+  S.cells = +$('#cellsSel').value; S.round++; S.started = true;
+  S.order = shuffle(range(S.songs.length)); S.pos = 0; S.played = []; S.current = null;
+  claims = []; curClaim = null; $('#claimModal').hidden = true;
+  for (const pid in S.players) deal(pid);
+  saveDJ(); for (const pid of conns.keys()) sendCard(pid);
+  renderGame(); renderNow(); renderHistory(); renderPlayers();
+  toast('Cartones repartidos');
+}
+function nextSong(){
+  if (!S?.started) return;
+  if (S.pos >= S.order.length) { toast('Ya han sonado todas las canciones'); return; }
+  lastAdvance = Date.now();
+  const i = S.order[S.pos++]; S.played.push(i); S.current = i; saveDJ();
+  renderNow(); renderHistory(); broadcast({t:'tick', played:S.played.length});
+  playSong(i);
+}
+function renderNow(){
+  const s = S.songs[S.current];
+  $('#nowTitle').textContent = s ? s.title : 'Nada todavía';
+  $('#nowArtist').textContent = s ? s.artist : (S.started ? 'Pulsa siguiente para que suene la primera' : 'Carga una lista y empieza una partida');
+  const cv = $('#nowCover'); cv.style.backgroundImage = S.cover ? `url("${S.cover}")` : ''; cv.textContent = S.cover ? '' : '♪';
+  $('#nowCount').textContent = `${S.played.length} de ${S.songs.length}`;
+  $('#embedHost').hidden = !S.songs.some(x => x.uri);
+  $('#nowBar').style.width = '0';
+}
+function renderHistory(){
+  const q = $('#histSearch').value.trim().toLowerCase();
+  const rows = S.played.map((i, n) => ({i, n:n + 1, s:S.songs[i]})).reverse()
+    .filter(r => !q || (r.s.title + ' ' + r.s.artist).toLowerCase().includes(q));
+  $('#histCount').textContent = S.played.length ? `(${S.played.length})` : '';
+  $('#history').innerHTML = rows.length ? rows.map(r => `<li><span class="n">${r.n}</span><span class="x"><b>${esc(r.s.title)}</b><span>${esc(r.s.artist)}</span></span>${r.s.uri ? `<button data-replay="${r.i}" aria-label="Volver a poner">▶</button>` : ''}</li>`).join('')
+    : `<li class="small">${q ? 'Sin resultados' : 'Aquí aparecerán las canciones que vayan sonando.'}</li>`;
+}
+function renderPlayers(){
+  const ids = Object.keys(S.players);
+  $('#plCount').textContent = `(${conns.size} conectados)`;
+  $('#players').innerHTML = ids.length ? ids.map(pid => {
+    const p = S.players[pid];
+    return `<li><span class="dot ${conns.has(pid) ? '' : 'off'}"></span><span class="x"><b>${esc(p.name)}</b><span>${p.round === S.round && S.started ? 'Tiene cartón' : 'Esperando cartón'}</span></span>${p.card && p.round === S.round ? `<button data-check="${esc(pid)}">Ver cartón</button>` : ''}</li>`;
+  }).join('') : '<li class="small">Nadie todavía. Comparte el código.</li>';
+}
+
+// Revisión de cantos
+let curClaim = null;
+function showClaim(){
+  if (curClaim || !claims.length) return;
+  curClaim = claims.shift(); reviewCard(curClaim.pid, curClaim.kind, curClaim.marks);
+}
+function reviewCard(pid, kind, marks){
+  const p = S.players[pid]; if (!p?.card) return;
+  const played = new Set(S.played), cols = colsFor(p.card.length), mk = new Set(marks || []);
+  const ok = p.card.map(i => played.has(i));
+  let good = false;
+  if (kind === 'linea') { for (let r = 0; r < p.card.length / cols; r++) if (ok.slice(r * cols, r * cols + cols).every(Boolean)) good = true; }
+  else good = ok.every(Boolean);
+  $('#cmKind').textContent = kind ? (kind === 'linea' ? 'Canta línea' : 'Canta BINGO') : 'Cartón de';
+  $('#cmName').textContent = p.name;
+  $('#cmVerdict').textContent = kind ? (good ? '✓ Correcto según el historial' : `✗ Aún no han sonado ${ok.filter(x => !x).length} de sus ${ok.length} canciones`) : `${ok.filter(Boolean).length} de ${ok.length} ya han sonado`;
+  $('#cmVerdict').style.color = !kind ? 'var(--ink)' : good ? 'var(--ok)' : 'var(--bad)';
+  const card = $('#cmCard'); card.style.setProperty('--c', cols);
+  card.innerHTML = p.card.map((i, n) => `<div class="cell ${ok[n] ? 'p' : ''} ${mk.has(n) ? 'on' : ''} ${mk.has(n) && !ok[n] ? 'np' : ''}">${esc(S.songs[i].title)}<span>${esc(S.songs[i].artist)}</span></div>`).join('');
+  $('#cmOk').hidden = !kind;
+  $('#cmNo').textContent = kind ? 'No válido' : 'Cerrar';
+  $('#claimModal').hidden = false;
+}
+function resolveClaim(valid){
+  $('#claimModal').hidden = true;
+  if (curClaim) {
+    const name = S.players[curClaim.pid]?.name || 'Jugador', what = curClaim.kind === 'linea' ? 'línea' : 'bingo';
+    broadcast({t:'result', name, pid:curClaim.pid, kind:curClaim.kind, ok:valid});
+    toast(valid ? `${name}: ${what} válido` : `${name}: ${what} no válido`, valid);
+  }
+  curClaim = null; setTimeout(showClaim, 300);
+}
+
+// ================= JUGADOR =================
+let P = null, pPeer = null, pConn = null, pCard = null, everConnected = false, leaving = false, claimLock = 0;
+const pid = ls.get('bm_pid') || (() => { const v = randId(); ls.set('bm_pid', v); return v; })();
+const marksKey = () => `bm_marks_${pCard.code}_${pCard.round}`;
+function pWait(t){ $('#pWait').hidden = false; $('#pWait').textContent = t; }
+
+function join(code, name){
+  P = {code, name}; ls.set('bm_last', P); leaving = false; everConnected = false;
+  view('player'); $('#pName').textContent = name; $('#pInfo').textContent = 'Sala ' + code; $('#tag').textContent = 'Jugando · sala ' + code;
+  pWait('Conectando con la sala…'); $('#pCard').hidden = $('#pBtns').hidden = true;
+  pPeer = new Peer();
+  pPeer.on('open', connectP);
+  pPeer.on('error', e => {
+    if (leaving) return;
+    if (e.type === 'peer-unavailable') {
+      if (!everConnected) { leave(); $('#joinErr').textContent = 'No hay ninguna sala abierta con ese código.'; }
+      else pWait('Se perdió la conexión con el DJ. Reintentando…');
+    } else if (['network','server-error','socket-error','socket-closed'].includes(e.type)) {
+      pWait('Sin conexión. Reintentando…');
+      setTimeout(() => { if (!leaving) { try { pPeer.destroy(); } catch {} join(P.code, P.name); } }, 5000);
+    }
+  });
+  pPeer.on('disconnected', () => { if (!leaving && !pPeer.destroyed) setTimeout(() => pPeer.reconnect(), 1500); });
+}
+function connectP(){
+  if (leaving || !pPeer || pPeer.destroyed) return;
+  const c = pConn = pPeer.connect(PFX + P.code.toLowerCase(), {reliable:true});
+  c.on('open', () => { everConnected = true; c.send({t:'hello', pid, name:P.name}); });
+  c.on('data', onPMsg);
+  c.on('close', () => { if (!leaving && pConn === c) { pWait('Se perdió la conexión con el DJ. Reintentando…'); setTimeout(connectP, 3000); } });
+  setTimeout(() => { if (!leaving && pConn === c && !c.open && everConnected) connectP(); }, 8000);
+}
+function onPMsg(m){
+  if (!m || typeof m !== 'object') return;
+  if (m.t === 'wait') { pCard = null; pWait('Estás dentro. Espera a que el DJ reparta los cartones.'); $('#pCard').hidden = $('#pBtns').hidden = true; }
+  else if (m.t === 'card' && Array.isArray(m.cells)) { pCard = m; renderPCard(); setPlayed(m.played); }
+  else if (m.t === 'tick') setPlayed(m.played);
+  else if (m.t === 'result') {
+    const what = m.kind === 'linea' ? 'línea' : 'BINGO';
+    toast(m.ok ? `¡${String(m.name)} ha cantado ${what}!` : `${String(m.name)} cantó ${what}, pero no era válido`, m.ok);
+    if (m.pid === pid) claimLock = 0;
+  } else if (m.t === 'closed') { leave(); $('#joinErr').textContent = 'El DJ ha cerrado la sala.'; }
+}
+function setPlayed(n){ $('#pPlayed').textContent = +n ? `Han sonado ${+n} canciones` : 'Aún no ha sonado ninguna'; }
+function renderPCard(){
+  const marks = new Set(ls.get(marksKey()) || []), cols = +pCard.cols || 4;
+  const card = $('#pCard'); card.style.setProperty('--c', cols);
+  card.innerHTML = pCard.cells.map((c, n) => `<button class="cell ${marks.has(n) ? 'on' : ''}" data-n="${n}" aria-pressed="${marks.has(n)}">${esc(c.t)}<span>${esc(c.a)}</span></button>`).join('');
+  $('#pInfo').textContent = `Sala ${P.code} · partida ${+pCard.round}`;
+  $('#pWait').hidden = true; card.hidden = false; $('#pBtns').hidden = false;
+  $('#btnLinea').hidden = pCard.cells.length / cols < 2;
+}
+function claim(kind){
+  if (!pCard || !pConn?.open) { toast('No estás conectado a la sala'); return; }
+  if (Date.now() < claimLock) { toast('Espera a que el DJ revise tu cartón'); return; }
+  claimLock = Date.now() + 15000;
+  pConn.send({t:'claim', kind, marks:ls.get(marksKey()) || []});
+  toast('¡Cantado! El DJ está revisando tu cartón');
+}
+function leave(){
+  leaving = true; try { pConn?.close(); } catch {} try { pPeer?.destroy(); } catch {}
+  pConn = pPeer = pCard = null; ls.del('bm_last'); view('home'); $('#tag').textContent = '';
+}
+
+// ================= EVENTOS =================
+$('#btnCreate').onclick = e => {
+  const go = () => { S = freshState(); saveDJ(); openDJ(true); };
+  S ? confirm2(e.target, go) : go();
+};
+$('#btnRestore').onclick = () => openDJ(false);
+$('#btnForget').onclick = e => confirm2(e.target, () => { S = null; ls.del('bm_dj'); $('#restore').hidden = true; });
+$('#joinForm').onsubmit = e => {
+  e.preventDefault(); $('#joinErr').textContent = '';
+  const code = $('#jCode').value.trim().toUpperCase(), name = $('#jName').value.trim();
+  if (code.length !== 5) { $('#joinErr').textContent = 'El código tiene 5 caracteres.'; return; }
+  if (!window.Peer) { $('#joinErr').textContent = 'No se pudo cargar la conexión. Recarga la página.'; return; }
+  join(code, name);
+};
+$('#btnCopyCode').onclick = () => copy(S.code);
+$('#btnCopyLink').onclick = () => copy(BASE + '?sala=' + S.code);
+$('#btnLoad').onclick = e => (S.started && S.played.length) ? confirm2(e.target, loadPlaylist) : loadPlaylist();
+$('#btnManual').onclick = e => (S.started && S.played.length) ? confirm2(e.target, loadManual) : loadManual();
+$('#cellsSel').onchange = () => { $('#gameMsg').textContent = 'Pulsa "Nueva partida" para repartir cartones con ' + $('#cellsSel').value + ' casillas.'; };
+$('#btnNew').onclick = e => (S.started && S.played.length) ? confirm2(e.target, newGame) : newGame();
+$('#btnNext').onclick = nextSong;
+$('#btnPlay').onclick = () => {
+  if (S.current == null) return nextSong();
+  if (embed) embed.togglePlay();
+};
+$('#btnRestart').onclick = () => { if (embed && S.current != null) { embed.seek(0); embed.resume(); } };
+$('#clipSel').onchange = e => { S.clip = +e.target.value; saveDJ(); };
+$('#autoNext').onchange = e => { S.autoNext = e.target.checked; saveDJ(); };
+$('#histSearch').oninput = renderHistory;
+$('#history').onclick = e => {
+  const b = e.target.closest('[data-replay]'); if (!b) return;
+  S.current = +b.dataset.replay; lastAdvance = Date.now(); renderNow(); playSong(S.current);
+};
+$('#players').onclick = e => { const b = e.target.closest('[data-check]'); if (b && !curClaim) reviewCard(b.dataset.check, null, []); };
+$('#cmOk').onclick = () => resolveClaim(true);
+$('#cmNo').onclick = () => curClaim ? resolveClaim(false) : ($('#claimModal').hidden = true);
+$('#btnClose').onclick = e => confirm2(e.target, () => {
+  broadcast({t:'closed'});
+  const p = peer; setTimeout(() => p?.destroy(), 400); peer = null; conns.clear();
+  embed?.pause?.(); S = null; ls.del('bm_dj'); view('home'); $('#restore').hidden = true; $('#tag').textContent = '';
+});
+$('#pCard').onclick = e => {
+  const b = e.target.closest('[data-n]'); if (!b || !pCard) return;
+  const n = +b.dataset.n, marks = new Set(ls.get(marksKey()) || []);
+  marks.has(n) ? marks.delete(n) : marks.add(n); ls.set(marksKey(), [...marks]);
+  b.classList.toggle('on', marks.has(n)); b.setAttribute('aria-pressed', marks.has(n));
+};
+$('#btnLinea').onclick = () => claim('linea');
+$('#btnBingo').onclick = () => claim('bingo');
+$('#btnLeave').onclick = e => confirm2(e.target, leave);
+
+// ================= ARRANQUE =================
+const q = new URLSearchParams(location.search);
+const last = ls.get('bm_last');
+if (q.get('sala')) { $('#jCode').value = q.get('sala').toUpperCase().slice(0, 5); if (last) $('#jName').value = last.name; $('#jName').focus(); }
+else if (last) { $('#jCode').value = last.code; $('#jName').value = last.name; }
+if (S) { $('#restore').hidden = false; $('#restoreCode').textContent = S.code; }
+}
+</script>
+</body>
+</html>
