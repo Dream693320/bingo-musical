@@ -119,6 +119,10 @@ details summary{cursor:pointer;color:var(--mute);margin-top:12px}
           <div class="msg err" id="joinErr"></div>
         </form>
       </div>
+      <div class="panel" style="margin-top:16px">
+        <div class="row" style="justify-content:space-between"><span class="small">¿Vas a jugar en otra red o dispositivo? Comprueba antes que todo funciona.</span><button class="ghost" id="btnCheck">Comprobar conexión</button></div>
+        <ul class="list" id="checkList" hidden></ul>
+      </div>
     </div>
     <div class="art" aria-hidden="true">
       <svg viewBox="0 0 400 400">
@@ -218,6 +222,7 @@ details summary{cursor:pointer;color:var(--mute);margin-top:12px}
       <div class="small" id="pPlayed"></div>
     </div>
     <div id="pConn" class="msg err" hidden>Sin conexión. Reconectando… (tus marcas no se pierden)</div>
+    <div id="pDj" class="msg err" hidden>El DJ se ha desconectado. Espera: la partida sigue cuando vuelva.</div>
     <div id="pWait" class="panel">Conectando con la sala…</div>
     <div id="pVote" class="panel" hidden>
       <div class="row" style="justify-content:space-between">
@@ -288,6 +293,11 @@ function confirm2(btn, fn){
   setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.txt; } }, 4000);
 }
 async function copy(text){ try { await navigator.clipboard.writeText(text); toast('Copiado'); } catch { toast(text); } }
+// Evita que la pantalla se apague durante la partida
+let wakeLock = null;
+async function keepAwake(){ try { if (!wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => wakeLock = null); } } catch {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (!$('#dj').hidden || !$('#player').hidden)) keepAwake(); });
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('No responde')), ms))]);
 
 // ================= FIREBASE =================
 let db = null, uid = null, ready = null;
@@ -341,6 +351,12 @@ async function playSong(i){
   const c = await controller(s.uri); if (!c) return;
   if (!fresh) c.loadUri(s.uri);
   setTimeout(() => { if (pendingPlay) { pendingPlay = false; c.play(); } }, 1500);
+  // Si el navegador bloquea el play automático, avisar
+  const playingAt = lastAdvance;
+  setTimeout(() => {
+    if (!isPlaying && lastAdvance === playingAt && S?.songs[S.current]?.uri === s.uri)
+      warnPlay('No ha empezado a sonar. Pulsa ▶ dentro del reproductor de Spotify (el navegador bloquea el play automático).');
+  }, 5000);
 }
 function onPlayback(e){
   const d = e?.data; if (!d || !S) return;
@@ -348,11 +364,19 @@ function onPlayback(e){
   const s = S.songs[S.current];
   if (!s || d.playingURI && d.playingURI !== s.uri) return;
   if (d.duration > 0) $('#nowBar').style.width = Math.min(100, d.position / d.duration * 100) + '%';
+  // Solo suenan 30 s: el DJ no tiene sesión de Spotify iniciada en este navegador
+  if (d.duration > 0 && d.duration <= 31000 && s.dur > 40000)
+    warnPlay('Solo suenan 30 segundos: inicia sesión en open.spotify.com en este mismo navegador y recarga la página.');
+  else if (!d.isPaused && $('#playMsg').classList.contains('err')) {
+    $('#playMsg').className = 'msg'; $('#playMsg').textContent = PLAY_TIP;
+  }
   if (S.autoNext && !d.isPaused && d.duration > 0 && Date.now() - lastAdvance > 4000) {
     const lim = S.clip ? Math.min(S.clip * 1000, d.duration - 1200) : d.duration - 1200;
     if (d.position >= lim) nextSong();
   }
 }
+const PLAY_TIP = 'Si solo suenan 30 segundos de cada canción, inicia sesión en open.spotify.com en este navegador y recarga la página.';
+function warnPlay(t){ const m = $('#playMsg'); m.textContent = t; m.className = 'msg err'; }
 function renderPlayBtn(){ $('#btnPlay').textContent = isPlaying ? '❚❚' : '▶'; }
 
 // ================= DJ =================
@@ -372,7 +396,7 @@ function pubData(){
 const writePub = () => R?.child('pub').update(pubData()).catch(e => setNet('No se pudo guardar: ' + e.message, true));
 
 async function openDJ(fresh){
-  view('dj');
+  view('dj'); keepAwake();
   $('#djCode').textContent = S.code; $('#tag').textContent = 'DJ · sala ' + S.code;
   $('#clipSel').value = S.clip; $('#autoNext').checked = S.autoNext;
   renderCellsSel(); renderNow(); renderHistory(); renderPlayers(); renderGame();
@@ -397,7 +421,10 @@ function attachDJ(){
   R = roomRef(S.code);
   writePub();
   const on = (ref, ev, fn) => { ref.on(ev, fn, err => setNet('Error del servidor: ' + err.message, true)); djOffs.push(() => ref.off(ev, fn)); };
-  on(db.ref('.info/connected'), 'value', s => setNet(s.val() ? 'Sala abierta. Los jugadores ya pueden entrar con el código.' : 'Sin conexión. Reconectando…', !s.val()));
+  on(db.ref('.info/connected'), 'value', s => {
+    setNet(s.val() ? 'Sala abierta. Los jugadores ya pueden entrar con el código.' : 'Sin conexión. Reconectando…', !s.val());
+    if (s.val() && R) { R.child('djOnline').onDisconnect().set(false); R.child('djOnline').set(true); }
+  });
   on(R.child('players'), 'value', s => {
     dbPlayers = s.val() || {};
     let changed = false;
@@ -600,6 +627,8 @@ async function join(code, name){
       else $('#pConn').hidden = false;
     });
     on(room.child('pub'), 'value', s => onPub(s.val()));
+    on(room.child('djOnline'), 'value', s => { $('#pDj').hidden = s.val() !== false; });
+    keepAwake();
     on(room.child('cards/' + uid), 'value', s => { const c = s.val(); if (c && Array.isArray(c.cells)) { pCard = c; showCard(); } });
   } catch (e) { pWait(e.message || String(e)); }
 }
@@ -618,7 +647,7 @@ function onPub(p){
   firstPub = false;
   if (p.playId !== curPlayId) { curPlayId = p.playId || ''; myVote = null; }
   pPlayedN = +p.played || 0;
-  $('#pPlayed').textContent = pPlayedN ? `Han sonado ${pPlayedN} canciones` : 'Aún no ha sonado ninguna';
+  $('#pPlayed').textContent = !pPlayedN ? 'Aún no ha sonado ninguna' : pPlayedN === 1 ? 'Ha sonado 1 canción' : `Han sonado ${pPlayedN} canciones`;
   showCard();
 }
 function showCard(){
@@ -660,7 +689,8 @@ function claim(kind){
 function leave(){
   pOffs.forEach(f => f()); pOffs = [];
   if (pRef && uid) { const me = pRef.child('players/' + uid + '/online'); me.onDisconnect().cancel(); me.set(false).catch(() => {}); }
-  pRef = pCard = pPub = null; $('#pCard').dataset.key = ''; $('#pConn').hidden = true;
+  pRef = pCard = pPub = null; $('#pCard').dataset.key = ''; $('#pConn').hidden = $('#pDj').hidden = true;
+  wakeLock?.release?.().catch(() => {}); wakeLock = null;
   ls.del('bm_last'); view('home'); $('#tag').textContent = '';
 }
 
@@ -702,7 +732,7 @@ $('#players').onclick = e => { const b = e.target.closest('[data-check]'); if (b
 $('#cmOk').onclick = () => resolveClaim(true);
 $('#cmNo').onclick = () => curClaim ? resolveClaim(false) : ($('#claimModal').hidden = true);
 $('#btnClose').onclick = e => confirm2(e.target, () => {
-  detachDJ(); R?.remove().catch(() => {}); R = null;
+  detachDJ(); if (R) { R.child('djOnline').onDisconnect().cancel(); R.remove().catch(() => {}); } R = null;
   embed?.pause?.(); S = null; ls.del('bm_dj'); view('home'); $('#restore').hidden = true; $('#tag').textContent = '';
 });
 $('#pCard').onclick = e => {
@@ -717,11 +747,42 @@ $('#btnLinea').onclick = () => claim('linea');
 $('#btnBingo').onclick = () => claim('bingo');
 $('#btnLeave').onclick = e => confirm2(e.target, leave);
 
+// Comprobar conexión: salas, servidor de playlists y reproductor de Spotify
+async function runCheck(){
+  const list = $('#checkList'); list.hidden = false; $('#btnCheck').disabled = true;
+  const checks = [
+    ['Salas (para todos)', async () => {
+      await withTimeout(online(), 10000);
+      await withTimeout(new Promise(res => { const r = db.ref('.info/connected'), f = s => { if (s.val()) { r.off('value', f); res(); } }; r.on('value', f); }), 10000);
+    }],
+    ['Listas de Spotify (solo DJ)', async () => {
+      const r = await withTimeout(fetch('api/playlist?type=playlist&id=37i9dQZF1DXcBWIGoYBM5M'), 12000);
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j?.tracks?.length) throw new Error(j?.error || 'El servidor no responde bien');
+    }],
+    ['Reproductor de Spotify (solo DJ)', async () => {
+      const api = await withTimeout(loadEmbedApi(), 10000);
+      if (!api) throw new Error('Spotify está bloqueado en esta red');
+    }]
+  ];
+  list.innerHTML = checks.map((c, i) => `<li><span class="x"><b>${c[0]}</b><span id="ck${i}">Comprobando…</span></span></li>`).join('');
+  await Promise.all(checks.map(async ([, fn], i) => {
+    const el = $('#ck' + i);
+    try { await fn(); el.textContent = '✓ Funciona'; el.style.color = 'var(--ok)'; }
+    catch (e) { el.textContent = '✗ ' + (e.message || 'Falla'); el.style.color = 'var(--bad)'; }
+  }));
+  $('#btnCheck').disabled = false;
+}
+$('#btnCheck').onclick = runCheck;
+
 // ================= ARRANQUE =================
 const q = new URLSearchParams(location.search);
 const last = ls.get('bm_last');
 if (q.get('sala')) { $('#jCode').value = q.get('sala').toUpperCase().slice(0, 5); if (last) $('#jName').value = last.name; $('#jName').focus(); }
-else if (last) { $('#jCode').value = last.code; $('#jName').value = last.name; }
+else if (last) {
+  $('#jCode').value = last.code; $('#jName').value = last.name;
+  if (db && !S) join(last.code, last.name); // si recarga la página, vuelve solo a su sala
+}
 if (S) { $('#restore').hidden = false; $('#restoreCode').textContent = S.code; }
 }
 </script>
