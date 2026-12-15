@@ -98,6 +98,7 @@ details summary{cursor:pointer;color:var(--mute);margin-top:12px}
     <div>
       <h1>Escucha, reconoce<br>y canta <span>¡bingo!</span></h1>
       <p>Una persona hace de DJ con una playlist de Spotify. El resto recibe un cartón con canciones y las tacha cuando suenan.</p>
+      <div id="cfgWarn" class="panel msg err" hidden style="margin-top:20px">Falta configurar Firebase en el archivo index.html (FIREBASE_CONFIG). Sin eso no se pueden crear salas.</div>
       <div id="restore" class="panel" hidden style="margin-top:20px">
         <div class="row" style="justify-content:space-between"><span>Tienes una sala abierta: <b id="restoreCode"></b></span>
         <span class="row"><button class="sun" id="btnRestore">Volver como DJ</button><button class="ghost" id="btnForget">Cerrarla</button></span></div>
@@ -216,6 +217,7 @@ details summary{cursor:pointer;color:var(--mute);margin-top:12px}
       <div><div class="small" id="pInfo"></div><div class="big" id="pName"></div></div>
       <div class="small" id="pPlayed"></div>
     </div>
+    <div id="pConn" class="msg err" hidden>Sin conexión. Reconectando… (tus marcas no se pierden)</div>
     <div id="pWait" class="panel">Conectando con la sala…</div>
     <div id="pVote" class="panel" hidden>
       <div class="row" style="justify-content:space-between">
@@ -245,10 +247,22 @@ details summary{cursor:pointer;color:var(--mute);margin-top:12px}
 </div>
 <div class="toast" id="toast" hidden></div>
 
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script>
 {
-const PFX = 'bingomusical-v1-';
+// ===== Configuración de Firebase: pega aquí los datos de tu proyecto =====
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCosy7p_Rs5bIAEcZ0XuWW692Fla_MlUsg",
+  authDomain: "bingo-musical-ac52d.firebaseapp.com",
+  databaseURL: "https://bingo-musical-ac52d-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "bingo-musical-ac52d",
+  storageBucket: "bingo-musical-ac52d.firebasestorage.app",
+  messagingSenderId: "621946779858",
+  appId: "1:621946779858:web:53b9ecef6eecc7c7edd50b"
+};
+
 const CELL_OPTS = [[6,3],[9,3],[12,4],[15,5],[16,4],[20,5],[25,5]];
 const BASE = location.origin + location.pathname;
 
@@ -263,7 +277,7 @@ const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { c
 const range = n => Array.from({length:n}, (_, i) => i);
 const colsFor = n => (CELL_OPTS.find(o => o[0] === n) || [n, Math.ceil(Math.sqrt(n))])[1];
 const newCode = () => range(5).map(() => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
-const randId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+const tag = () => Math.random().toString(36).slice(2, 10);
 
 let toastT;
 function toast(text, win){ const t = $('#toast'); t.textContent = text; t.className = 'toast' + (win ? ' win' : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, win ? 6000 : 3500); }
@@ -275,8 +289,31 @@ function confirm2(btn, fn){
 }
 async function copy(text){ try { await navigator.clipboard.writeText(text); toast('Copiado'); } catch { toast(text); } }
 
-// ================= REPRODUCTOR (Spotify Embed, sin iniciar sesión en la web) =================
-let embed = null, embedApi = null, pendingPlay = false, isPlaying = false, lastAdvance = 0;function loadEmbedApi(){
+// ================= FIREBASE =================
+let db = null, uid = null, ready = null;
+const TS = () => firebase.database.ServerValue.TIMESTAMP;
+if (FIREBASE_CONFIG && window.firebase) {
+  firebase.initializeApp(FIREBASE_CONFIG);
+  db = firebase.database();
+  ready = new Promise((res, rej) => {
+    const stop = firebase.auth().onAuthStateChanged(u => {
+      if (u) { uid = u.uid; stop(); res(); }
+      else firebase.auth().signInAnonymously().catch(e => { stop(); rej(e); });
+    });
+  });
+} else {
+  $('#cfgWarn').hidden = false;
+}
+const roomRef = code => db.ref('rooms/' + code);
+async function online(){
+  if (!db) throw new Error('La web aún no tiene Firebase configurado.');
+  try { await ready; }
+  catch (e) { throw new Error('No se pudo conectar con el servidor (' + (e.code || e.message) + ').'); }
+}
+
+// ================= REPRODUCTOR (Spotify Embed) =================
+let embed = null, embedApi = null, pendingPlay = false, isPlaying = false, lastAdvance = 0;
+function loadEmbedApi(){
   if (embedApi) return embedApi;
   embedApi = new Promise(res => {
     window.onSpotifyIframeApiReady = api => res(api);
@@ -306,9 +343,9 @@ async function playSong(i){
   setTimeout(() => { if (pendingPlay) { pendingPlay = false; c.play(); } }, 1500);
 }
 function onPlayback(e){
-  const d = e?.data; if (!d) return;
+  const d = e?.data; if (!d || !S) return;
   isPlaying = !d.isPaused; renderPlayBtn();
-  const s = S?.songs[S.current];
+  const s = S.songs[S.current];
   if (!s || d.playingURI && d.playingURI !== s.uri) return;
   if (d.duration > 0) $('#nowBar').style.width = Math.min(100, d.position / d.duration * 100) + '%';
   if (S.autoNext && !d.isPaused && d.duration > 0 && Date.now() - lastAdvance > 4000) {
@@ -320,80 +357,81 @@ function renderPlayBtn(){ $('#btnPlay').textContent = isPlaying ? '❚❚' : '�
 
 // ================= DJ =================
 let S = ls.get('bm_dj');
-if (S && S.songs?.some(s => s.uri === undefined)) S = null; // estado antiguo incompatible
-let peer = null, conns = new Map(), claims = [];
-const votes = new Map(); // jugador -> true (saltar) / false (seguir), solo para la canción actual
-function renderVotes(){
-  let yes = 0, no = 0;
-  for (const [p, v] of votes) if (conns.has(p)) v ? yes++ : no++;
-  const n = conns.size;
-  $('#voteTxt').textContent = S.current == null ? 'Los jugadores podrán votar cuando suene una canción'
-    : `${yes} de ${n} jugadores quieren saltar${no ? ` · ${no} quieren seguir` : ''}`;
-  $('#voteBar').style.width = n ? (yes / n * 100) + '%' : '0';
-}
+if (S && !S.v2) S = null; // salas de la versión anterior (sin Firebase)
+let R = null, djOffs = [], claims = [], curClaim = null;
+let dbPlayers = {}, dbVotes = {};
 const saveDJ = () => ls.set('bm_dj', S);
 
 function freshState(){
-  return {code:newCode(), songs:[], playlistName:'', cover:'', cells:16, order:[], pos:0, played:[], current:null, round:0, started:false, players:{}, clip:0, autoNext:false};
-}
-function openDJ(fresh){
-  view('dj');
-  $('#djCode').textContent = S.code; $('#tag').textContent = 'DJ · sala ' + S.code;
-  $('#clipSel').value = S.clip; $('#autoNext').checked = S.autoNext;  renderCellsSel(); renderNow(); renderHistory(); renderPlayers(); renderGame();
-  startHost(fresh);
-  if (S.songs.some(s => s.uri)) controller(S.songs[S.current ?? 0]?.uri || S.songs[0].uri);
-}
-function startHost(fresh){
-  if (peer) peer.destroy();
-  setNet('Abriendo sala…');
-  peer = new Peer(PFX + S.code.toLowerCase());
-  peer.on('open', () => setNet('Sala abierta. Los jugadores ya pueden entrar con el código.'));
-  peer.on('connection', setupConn);
-  peer.on('disconnected', () => { if (!peer.destroyed) { setNet('Reconectando…'); setTimeout(() => peer && !peer.destroyed && peer.reconnect(), 1500); } });
-  peer.on('error', e => {
-    if (e.type === 'unavailable-id') {
-      if (fresh) { S.code = newCode(); saveDJ(); $('#djCode').textContent = S.code; $('#tag').textContent = 'DJ · sala ' + S.code; startHost(true); }
-      else { setNet('Recuperando la sala…'); setTimeout(() => startHost(false), 4000); }
-    } else if (['network','server-error','socket-error','socket-closed'].includes(e.type)) {
-      setNet('Sin conexión con el servidor. Reintentando…', true); setTimeout(() => S && startHost(fresh), 5000);
-    }
-  });
+  return {v2:true, code:newCode(), songs:[], playlistName:'', cover:'', cells:16, order:[], pos:0, played:[], current:null, playId:'', round:0, started:false, players:{}, clip:0, autoNext:false};
 }
 function setNet(t, err){ const m = $('#netMsg'); m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); }
-function setupConn(c){
-  c.on('data', m => onDJMsg(c, m));
-  c.on('close', () => { if (c.pid && conns.get(c.pid) === c) { conns.delete(c.pid); renderPlayers(); } });
+function pubData(){
+  return {status:S.started ? 'play' : 'wait', round:S.round, cols:colsFor(S.cells), played:S.played.length, playId:S.playId || ''};
 }
-function send(c, m){ try { if (c?.open) c.send(m); } catch {} }
-function broadcast(m){ for (const c of conns.values()) send(c, m); }
-function onDJMsg(c, m){
-  if (!S || !m || typeof m !== 'object') return;
-  if (m.t === 'hello') {
-    const pid = String(m.pid || '').slice(0, 40); if (!pid) return;
-    const name = String(m.name || '').trim().slice(0, 24) || 'Jugador';
-    c.pid = pid;
-    const old = conns.get(pid); if (old && old !== c) try { old.close(); } catch {}
-    conns.set(pid, c);
-    S.players[pid] = {...(S.players[pid] || {}), name};
-    deal(pid); saveDJ(); sendCard(pid); renderPlayers();
-  } else if (m.t === 'vote' && c.pid && S.started && S.current != null && m.n === S.played.length) {
-    votes.set(c.pid, !!m.skip); renderVotes();
-  } else if (m.t === 'claim' && c.pid && S.started) {
-    const kind = m.kind === 'linea' ? 'linea' : 'bingo';
-    const marks = Array.isArray(m.marks) ? m.marks.filter(n => Number.isInteger(n)).slice(0, 25) : [];
-    if (claims.some(x => x.pid === c.pid) || curClaim?.pid === c.pid) return;
-    claims.push({pid:c.pid, kind, marks}); showClaim();
-  }
+const writePub = () => R?.child('pub').update(pubData()).catch(e => setNet('No se pudo guardar: ' + e.message, true));
+
+async function openDJ(fresh){
+  view('dj');
+  $('#djCode').textContent = S.code; $('#tag').textContent = 'DJ · sala ' + S.code;
+  $('#clipSel').value = S.clip; $('#autoNext').checked = S.autoNext;
+  renderCellsSel(); renderNow(); renderHistory(); renderPlayers(); renderGame();
+  if (S.songs.some(s => s.uri)) controller(S.songs[S.current ?? 0]?.uri || S.songs[0].uri);
+  setNet('Abriendo sala…');
+  try {
+    await online();
+    // Reservar el código: si ya es de otra persona, se elige otro
+    for (let tries = 0; ; tries++) {
+      const snap = await roomRef(S.code).child('owner').once('value');
+      if (snap.exists() && snap.val() === uid) break;
+      if (!snap.exists()) { await roomRef(S.code).set({owner:uid, created:TS(), pub:pubData()}); break; }
+      if (tries > 5) throw new Error('No se encontró un código libre');
+      S.code = newCode(); saveDJ();
+    }
+    $('#djCode').textContent = S.code; $('#tag').textContent = 'DJ · sala ' + S.code;
+    attachDJ();
+  } catch (e) { setNet(e.message || String(e), true); }
 }
+function attachDJ(){
+  detachDJ();
+  R = roomRef(S.code);
+  writePub();
+  const on = (ref, ev, fn) => { ref.on(ev, fn, err => setNet('Error del servidor: ' + err.message, true)); djOffs.push(() => ref.off(ev, fn)); };
+  on(db.ref('.info/connected'), 'value', s => setNet(s.val() ? 'Sala abierta. Los jugadores ya pueden entrar con el código.' : 'Sin conexión. Reconectando…', !s.val()));
+  on(R.child('players'), 'value', s => {
+    dbPlayers = s.val() || {};
+    let changed = false;
+    for (const pid in dbPlayers) {
+      const name = String(dbPlayers[pid]?.name || 'Jugador').slice(0, 24);
+      if (!S.players[pid]) { S.players[pid] = {name}; changed = true; }
+      else if (S.players[pid].name !== name) { S.players[pid].name = name; changed = true; }
+      if (S.started && S.players[pid].round !== S.round) { deal(pid); writeCard(pid); changed = true; }
+    }
+    if (changed) saveDJ();
+    renderPlayers();
+  });
+  on(R.child('votes'), 'value', s => { dbVotes = s.val() || {}; renderVotes(); });
+  const onClaim = s => {
+    const c = s.val(), pid = s.key;
+    if (!c || c.round !== S.round || !S.started || !S.players[pid]) return;
+    if (claims.some(x => x.pid === pid) || curClaim?.pid === pid) return;
+    claims.push({pid, kind:c.kind === 'linea' ? 'linea' : 'bingo', marks:Array.isArray(c.marks) ? c.marks.filter(Number.isInteger) : []});
+    showClaim();
+  };
+  on(R.child('claims'), 'child_added', onClaim);
+  on(R.child('claims'), 'child_changed', onClaim);
+}
+function detachDJ(){ djOffs.forEach(f => f()); djOffs = []; }
+
 function deal(pid){
   const p = S.players[pid];
-  if (S.started && p.round !== S.round) { p.card = shuffle(range(S.songs.length)).slice(0, S.cells); p.round = S.round; }
+  p.card = shuffle(range(S.songs.length)).slice(0, S.cells); p.round = S.round;
 }
-function sendCard(pid){
-  const c = conns.get(pid), p = S.players[pid];
-  if (!S.started || !p.card) return send(c, {t:'wait'});
-  send(c, {t:'card', round:S.round, code:S.code, cols:colsFor(S.cells), cells:p.card.map(i => ({t:S.songs[i].title, a:S.songs[i].artist})), played:S.played.length});
+function cardData(pid){
+  const p = S.players[pid];
+  return {round:S.round, cols:colsFor(S.cells), cells:p.card.map(i => ({t:S.songs[i].title, a:S.songs[i].artist}))};
 }
+const writeCard = pid => R?.child('cards/' + pid).set(cardData(pid));
 
 function renderCellsSel(){
   const n = S.songs.length;
@@ -409,9 +447,9 @@ function renderGame(extra){
   $('#btnNext').disabled = !S.started;
 }
 function setSongs(songs, name, cover, extra){
-  S.songs = songs; S.playlistName = name; S.cover = cover || ''; S.started = false; S.played = []; S.order = []; S.pos = 0; S.current = null;
+  S.songs = songs; S.playlistName = name; S.cover = cover || ''; S.started = false; S.played = []; S.order = []; S.pos = 0; S.current = null; S.playId = '';
   if (S.cells > songs.length) S.cells = CELL_OPTS.filter(o => o[0] <= songs.length).pop()?.[0] || S.cells;
-  saveDJ(); broadcast({t:'wait'}); renderCellsSel(); renderGame(extra); renderNow(); renderHistory();
+  saveDJ(); writePub(); renderCellsSel(); renderGame(extra); renderNow(); renderHistory();
   if (songs[0]?.uri) controller(songs[0].uri);
 }
 function plError(t){ const m = $('#plMsg'); m.className = 'msg err'; m.textContent = t; }
@@ -450,19 +488,22 @@ function loadManual(){
 }
 function newGame(){
   S.cells = +$('#cellsSel').value; S.round++; S.started = true;
-  S.order = shuffle(range(S.songs.length)); S.pos = 0; S.played = []; S.current = null;
-  votes.clear(); claims = []; curClaim = null; $('#claimModal').hidden = true;
-  for (const pid in S.players) deal(pid);
-  saveDJ(); for (const pid of conns.keys()) sendCard(pid);
+  S.order = shuffle(range(S.songs.length)); S.pos = 0; S.played = []; S.current = null; S.playId = '';
+  claims = []; curClaim = null; $('#claimModal').hidden = true;
+  const up = {votes:null, claims:null, pub:pubData()};
+  for (const pid in S.players) { deal(pid); up['cards/' + pid] = cardData(pid); }
+  saveDJ();
+  R?.update(up).catch(e => setNet('No se pudo repartir: ' + e.message, true));
   renderGame(); renderNow(); renderHistory(); renderPlayers();
   toast('Cartones repartidos');
 }
+function newPlayId(){ S.playId = tag(); saveDJ(); R?.update({votes:null, pub:pubData()}); }
 function nextSong(){
   if (!S?.started) return;
   if (S.pos >= S.order.length) { toast('Ya han sonado todas las canciones'); return; }
   lastAdvance = Date.now();
-  const i = S.order[S.pos++]; S.played.push(i); S.current = i; saveDJ();
-  votes.clear(); renderNow(); renderHistory(); broadcast({t:'tick', played:S.played.length});
+  const i = S.order[S.pos++]; S.played.push(i); S.current = i;
+  newPlayId(); renderNow(); renderHistory();
   playSong(i);
 }
 function renderNow(){
@@ -472,8 +513,8 @@ function renderNow(){
   const cv = $('#nowCover'); cv.style.backgroundImage = S.cover ? `url("${S.cover}")` : ''; cv.textContent = S.cover ? '' : '♪';
   $('#nowCount').textContent = `${S.played.length} de ${S.songs.length}`;
   $('#embedHost').hidden = !S.songs.some(x => x.uri);
-  renderVotes();
   $('#nowBar').style.width = '0';
+  renderVotes();
 }
 function renderHistory(){
   const q = $('#histSearch').value.trim().toLowerCase();
@@ -483,18 +524,26 @@ function renderHistory(){
   $('#history').innerHTML = rows.length ? rows.map(r => `<li><span class="n">${r.n}</span><span class="x"><b>${esc(r.s.title)}</b><span>${esc(r.s.artist)}</span></span>${r.s.uri ? `<button data-replay="${r.i}" aria-label="Volver a poner">▶</button>` : ''}</li>`).join('')
     : `<li class="small">${q ? 'Sin resultados' : 'Aquí aparecerán las canciones que vayan sonando.'}</li>`;
 }
+const isOn = pid => !!dbPlayers[pid]?.online;
 function renderPlayers(){
   const ids = Object.keys(S.players);
-  $('#plCount').textContent = `(${conns.size} conectados)`;
+  $('#plCount').textContent = `(${ids.filter(isOn).length} conectados)`;
   $('#players').innerHTML = ids.length ? ids.map(pid => {
     const p = S.players[pid];
-    return `<li><span class="dot ${conns.has(pid) ? '' : 'off'}"></span><span class="x"><b>${esc(p.name)}</b><span>${p.round === S.round && S.started ? 'Tiene cartón' : 'Esperando cartón'}</span></span>${p.card && p.round === S.round ? `<button data-check="${esc(pid)}">Ver cartón</button>` : ''}</li>`;
+    return `<li><span class="dot ${isOn(pid) ? '' : 'off'}"></span><span class="x"><b>${esc(p.name)}</b><span>${p.round === S.round && S.started ? 'Tiene cartón' : 'Esperando cartón'}</span></span>${p.card && p.round === S.round ? `<button data-check="${esc(pid)}">Ver cartón</button>` : ''}</li>`;
   }).join('') : '<li class="small">Nadie todavía. Comparte el código.</li>';
   renderVotes();
 }
+function renderVotes(){
+  let yes = 0, no = 0;
+  for (const pid in dbVotes) { const v = dbVotes[pid]; if (v?.n === S.playId && isOn(pid)) v.skip ? yes++ : no++; }
+  const n = Object.keys(S.players).filter(isOn).length;
+  $('#voteTxt').textContent = S.current == null ? 'Los jugadores podrán votar cuando suene una canción'
+    : `${yes} de ${n} jugadores quieren saltar${no ? ` · ${no} quieren seguir` : ''}`;
+  $('#voteBar').style.width = n ? Math.min(100, yes / n * 100) + '%' : '0';
+}
 
 // Revisión de cantos
-let curClaim = null;
 function showClaim(){
   if (curClaim || !claims.length) return;
   curClaim = claims.shift(); reviewCard(curClaim.pid, curClaim.kind, curClaim.marks);
@@ -519,107 +568,115 @@ function reviewCard(pid, kind, marks){
 function resolveClaim(valid){
   $('#claimModal').hidden = true;
   if (curClaim) {
-    const name = S.players[curClaim.pid]?.name || 'Jugador', what = curClaim.kind === 'linea' ? 'línea' : 'bingo';
-    broadcast({t:'result', name, pid:curClaim.pid, kind:curClaim.kind, ok:valid});
+    const pid = curClaim.pid, name = S.players[pid]?.name || 'Jugador', what = curClaim.kind === 'linea' ? 'línea' : 'bingo';
+    R?.update({['claims/' + pid]:null, 'pub/result':{name, pid, kind:curClaim.kind, ok:valid, id:tag()}});
     toast(valid ? `${name}: ${what} válido` : `${name}: ${what} no válido`, valid);
   }
   curClaim = null; setTimeout(showClaim, 300);
 }
 
 // ================= JUGADOR =================
-let P = null, pPeer = null, pConn = null, pCard = null, everConnected = false, leaving = false, claimLock = 0;
-const pid = ls.get('bm_pid') || (() => { const v = randId(); ls.set('bm_pid', v); return v; })();
-const marksKey = () => `bm_marks_${pCard.code}_${pCard.round}`;
+let P = null, pRef = null, pOffs = [], pCard = null, pPub = null, claimLock = 0, lastResult = null, firstPub = true;
+let pPlayedN = 0, myVote = null, curPlayId = '';
+const marksKey = () => `bm_marks_${P.code}_${pCard.round}`;
 function pWait(t){ $('#pWait').hidden = false; $('#pWait').textContent = t; }
 
-function join(code, name){
-  P = {code, name}; ls.set('bm_last', P); leaving = false; everConnected = false;
+async function join(code, name){
+  P = {code, name}; ls.set('bm_last', P);
   view('player'); $('#pName').textContent = name; $('#pInfo').textContent = 'Sala ' + code; $('#tag').textContent = 'Jugando · sala ' + code;
   pWait('Conectando con la sala…'); $('#pCard').hidden = $('#pBtns').hidden = $('#pVote').hidden = true;
-  pPeer = new Peer();
-  pPeer.on('open', connectP);
-  pPeer.on('error', e => {
-    if (leaving) return;
-    if (e.type === 'peer-unavailable') {
-      if (!everConnected) { leave(); $('#joinErr').textContent = 'No hay ninguna sala abierta con ese código.'; }
-      else pWait('Se perdió la conexión con el DJ. Reintentando…');
-    } else if (['network','server-error','socket-error','socket-closed'].includes(e.type)) {
-      pWait('Sin conexión. Reintentando…');
-      setTimeout(() => { if (!leaving) { try { pPeer.destroy(); } catch {} join(P.code, P.name); } }, 5000);
+  pCard = pPub = null; firstPub = true; lastResult = null; curPlayId = ''; myVote = null;
+  try {
+    await online();
+    const room = roomRef(code);
+    const exists = await room.child('owner').once('value');
+    if (!exists.exists()) { leave(); $('#joinErr').textContent = 'No hay ninguna sala abierta con ese código.'; return; }
+    pRef = room;
+    const me = room.child('players/' + uid);
+    await me.set({name, online:true, at:TS()});
+    const on = (ref, ev, fn) => { ref.on(ev, fn, err => pWait('Error del servidor: ' + err.message)); pOffs.push(() => ref.off(ev, fn)); };
+    on(db.ref('.info/connected'), 'value', s => {
+      if (s.val()) { me.child('online').onDisconnect().set(false); me.update({online:true, name}); $('#pConn').hidden = true; }
+      else $('#pConn').hidden = false;
+    });
+    on(room.child('pub'), 'value', s => onPub(s.val()));
+    on(room.child('cards/' + uid), 'value', s => { const c = s.val(); if (c && Array.isArray(c.cells)) { pCard = c; showCard(); } });
+  } catch (e) { pWait(e.message || String(e)); }
+}
+function onPub(p){
+  if (!p) { leave(); $('#joinErr').textContent = 'El DJ ha cerrado la sala.'; return; }
+  pPub = p;
+  const r = p.result;
+  if (r?.id && r.id !== lastResult) {
+    if (!firstPub) {
+      const what = r.kind === 'linea' ? 'línea' : 'BINGO';
+      toast(r.ok ? `¡${String(r.name)} ha cantado ${what}!` : `${String(r.name)} cantó ${what}, pero no era válido`, r.ok);
+      if (r.pid === uid) claimLock = 0;
     }
-  });
-  pPeer.on('disconnected', () => { if (!leaving && !pPeer.destroyed) setTimeout(() => pPeer.reconnect(), 1500); });
+    lastResult = r.id;
+  }
+  firstPub = false;
+  if (p.playId !== curPlayId) { curPlayId = p.playId || ''; myVote = null; }
+  pPlayedN = +p.played || 0;
+  $('#pPlayed').textContent = pPlayedN ? `Han sonado ${pPlayedN} canciones` : 'Aún no ha sonado ninguna';
+  showCard();
 }
-function connectP(){
-  if (leaving || !pPeer || pPeer.destroyed) return;
-  const c = pConn = pPeer.connect(PFX + P.code.toLowerCase(), {reliable:true});
-  c.on('open', () => { everConnected = true; c.send({t:'hello', pid, name:P.name}); });
-  c.on('data', onPMsg);
-  c.on('close', () => { if (!leaving && pConn === c) { pWait('Se perdió la conexión con el DJ. Reintentando…'); setTimeout(connectP, 3000); } });
-  setTimeout(() => { if (!leaving && pConn === c && !c.open && everConnected) connectP(); }, 8000);
-}
-function onPMsg(m){
-  if (!m || typeof m !== 'object') return;
-  if (m.t === 'wait') { pCard = null; $('#pVote').hidden = true; pWait('Estás dentro. Espera a que el DJ reparta los cartones.'); $('#pCard').hidden = $('#pBtns').hidden = true; }
-  else if (m.t === 'card' && Array.isArray(m.cells)) { pCard = m; renderPCard(); setPlayed(m.played); }
-  else if (m.t === 'tick') setPlayed(m.played, m.reset);
-  else if (m.t === 'result') {
-    const what = m.kind === 'linea' ? 'línea' : 'BINGO';
-    toast(m.ok ? `¡${String(m.name)} ha cantado ${what}!` : `${String(m.name)} cantó ${what}, pero no era válido`, m.ok);
-    if (m.pid === pid) claimLock = 0;
-  } else if (m.t === 'closed') { leave(); $('#joinErr').textContent = 'El DJ ha cerrado la sala.'; }
-}
-let pPlayedN = 0, myVote = null, voteTag = null;
-function setPlayed(n, tag){
-  n = +n || 0;
-  if (n !== pPlayedN || (tag && tag !== voteTag)) myVote = null; // canción nueva: voto a cero
-  pPlayedN = n; if (tag) voteTag = tag;
-  $('#pPlayed').textContent = n ? `Han sonado ${n} canciones` : 'Aún no ha sonado ninguna';
+function showCard(){
+  const playing = pPub?.status === 'play' && pCard && pCard.round === pPub.round;
+  if (!playing) {
+    $('#pCard').hidden = $('#pBtns').hidden = $('#pVote').hidden = true;
+    pWait(pPub ? 'Estás dentro. Espera a que el DJ reparta los cartones.' : 'Conectando con la sala…');
+    return;
+  }
+  const marks = new Set(ls.get(marksKey()) || []), cols = +pCard.cols || 4;
+  const card = $('#pCard'); card.style.setProperty('--c', cols);
+  const html = pCard.cells.map((c, n) => `<button class="cell ${marks.has(n) ? 'on' : ''}" data-n="${n}" aria-pressed="${marks.has(n)}">${esc(c?.t)}<span>${esc(c?.a)}</span></button>`).join('');
+  if (card.dataset.key !== P.code + pCard.round) { card.innerHTML = html; card.dataset.key = P.code + pCard.round; }
+  $('#pInfo').textContent = `Sala ${P.code} · partida ${+pCard.round}`;
+  $('#pWait').hidden = true; card.hidden = false; $('#pBtns').hidden = false;
+  $('#btnLinea').hidden = pCard.cells.length / cols < 2;
   renderPVote();
 }
 function renderPVote(){
-  $('#pVote').hidden = !pCard || !pPlayedN;
+  $('#pVote').hidden = !pCard || !pPlayedN || !curPlayId;
   $('#vSkip').classList.toggle('sel', myVote === true);
   $('#vStay').classList.toggle('sel', myVote === false);
   $('#vSkip').setAttribute('aria-pressed', myVote === true);
   $('#vStay').setAttribute('aria-pressed', myVote === false);
 }
 function vote(skip){
-  if (!pConn?.open) { toast('No estás conectado a la sala'); return; }
-  myVote = skip; pConn.send({t:'vote', skip, n:pPlayedN}); renderPVote();
-}
-function renderPCard(){
-  const marks = new Set(ls.get(marksKey()) || []), cols = +pCard.cols || 4;
-  const card = $('#pCard'); card.style.setProperty('--c', cols);
-  card.innerHTML = pCard.cells.map((c, n) => `<button class="cell ${marks.has(n) ? 'on' : ''}" data-n="${n}" aria-pressed="${marks.has(n)}">${esc(c.t)}<span>${esc(c.a)}</span></button>`).join('');
-  $('#pInfo').textContent = `Sala ${P.code} · partida ${+pCard.round}`;
-  $('#pWait').hidden = true; card.hidden = false; $('#pBtns').hidden = false;
-  $('#btnLinea').hidden = pCard.cells.length / cols < 2;
+  if (!pRef) return;
+  myVote = skip; renderPVote();
+  pRef.child('votes/' + uid).set({skip, n:curPlayId}).catch(() => toast('No se pudo enviar el voto'));
 }
 function claim(kind){
-  if (!pCard || !pConn?.open) { toast('No estás conectado a la sala'); return; }
+  if (!pRef || !pCard) { toast('No estás conectado a la sala'); return; }
   if (Date.now() < claimLock) { toast('Espera a que el DJ revise tu cartón'); return; }
   claimLock = Date.now() + 15000;
-  pConn.send({t:'claim', kind, marks:ls.get(marksKey()) || []});
-  toast('¡Cantado! El DJ está revisando tu cartón');
+  pRef.child('claims/' + uid).set({kind, marks:ls.get(marksKey()) || [], round:pCard.round, at:TS()})
+    .then(() => toast('¡Cantado! El DJ está revisando tu cartón'))
+    .catch(() => { claimLock = 0; toast('No se pudo cantar, inténtalo otra vez'); });
 }
 function leave(){
-  leaving = true; try { pConn?.close(); } catch {} try { pPeer?.destroy(); } catch {}
-  pConn = pPeer = pCard = null; ls.del('bm_last'); view('home'); $('#tag').textContent = '';
+  pOffs.forEach(f => f()); pOffs = [];
+  if (pRef && uid) { const me = pRef.child('players/' + uid + '/online'); me.onDisconnect().cancel(); me.set(false).catch(() => {}); }
+  pRef = pCard = pPub = null; $('#pCard').dataset.key = ''; $('#pConn').hidden = true;
+  ls.del('bm_last'); view('home'); $('#tag').textContent = '';
 }
 
 // ================= EVENTOS =================
 $('#btnCreate').onclick = e => {
-  const go = () => { S = freshState(); saveDJ(); openDJ(true); };
+  if (!db) { toast('Falta configurar Firebase'); return; }
+  const go = () => { if (S) roomRef(S.code).remove().catch(() => {}); S = freshState(); saveDJ(); openDJ(true); };
   S ? confirm2(e.target, go) : go();
 };
 $('#btnRestore').onclick = () => openDJ(false);
-$('#btnForget').onclick = e => confirm2(e.target, () => { S = null; ls.del('bm_dj'); $('#restore').hidden = true; });
+$('#btnForget').onclick = e => confirm2(e.target, () => { if (db) roomRef(S.code).remove().catch(() => {}); S = null; ls.del('bm_dj'); $('#restore').hidden = true; });
 $('#joinForm').onsubmit = e => {
   e.preventDefault(); $('#joinErr').textContent = '';
   const code = $('#jCode').value.trim().toUpperCase(), name = $('#jName').value.trim();
   if (code.length !== 5) { $('#joinErr').textContent = 'El código tiene 5 caracteres.'; return; }
-  if (!window.Peer) { $('#joinErr').textContent = 'No se pudo cargar la conexión. Recarga la página.'; return; }
+  if (!db) { $('#joinErr').textContent = 'Falta configurar Firebase.'; return; }
   join(code, name);
 };
 $('#btnCopyCode').onclick = () => copy(S.code);
@@ -639,15 +696,13 @@ $('#autoNext').onchange = e => { S.autoNext = e.target.checked; saveDJ(); };
 $('#histSearch').oninput = renderHistory;
 $('#history').onclick = e => {
   const b = e.target.closest('[data-replay]'); if (!b) return;
-  S.current = +b.dataset.replay; lastAdvance = Date.now(); votes.clear(); renderNow(); playSong(S.current);
-  broadcast({t:'tick', played:S.played.length, reset:Date.now()});
+  S.current = +b.dataset.replay; lastAdvance = Date.now(); newPlayId(); renderNow(); playSong(S.current);
 };
 $('#players').onclick = e => { const b = e.target.closest('[data-check]'); if (b && !curClaim) reviewCard(b.dataset.check, null, []); };
 $('#cmOk').onclick = () => resolveClaim(true);
 $('#cmNo').onclick = () => curClaim ? resolveClaim(false) : ($('#claimModal').hidden = true);
 $('#btnClose').onclick = e => confirm2(e.target, () => {
-  broadcast({t:'closed'});
-  const p = peer; setTimeout(() => p?.destroy(), 400); peer = null; conns.clear();
+  detachDJ(); R?.remove().catch(() => {}); R = null;
   embed?.pause?.(); S = null; ls.del('bm_dj'); view('home'); $('#restore').hidden = true; $('#tag').textContent = '';
 });
 $('#pCard').onclick = e => {
@@ -670,5 +725,6 @@ else if (last) { $('#jCode').value = last.code; $('#jName').value = last.name; }
 if (S) { $('#restore').hidden = false; $('#restoreCode').textContent = S.code; }
 }
 </script>
+
 </body>
 </html>
