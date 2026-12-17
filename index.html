@@ -176,6 +176,7 @@ details summary{cursor:pointer;color:var(--mute);margin-top:12px}
         </div>
         <div id="embedHost" style="margin-top:14px"><div id="embedEl"></div></div>
         <div class="row" style="margin-top:4px">
+          <div style="flex:1 1 150px"><label for="startSel">Empezar en</label><select id="startSel"><option value="inicio">Desde el principio</option><option value="estribillo">Por el estribillo (aprox.)</option></select></div>
           <div style="flex:1 1 150px"><label for="clipSel">Duración de cada canción</label><select id="clipSel"><option value="0">Canción entera</option><option value="20">20 s</option><option value="30">30 s</option><option value="45">45 s</option><option value="60">60 s</option><option value="90">90 s</option></select></div>
           <label class="row" style="flex:none;margin-top:30px;color:var(--ink)"><input type="checkbox" id="autoNext" style="width:22px;min-height:22px"> Pasar sola a la siguiente</label>
         </div>
@@ -324,6 +325,15 @@ async function online(){
 
 // ================= REPRODUCTOR (Spotify Embed) =================
 let embed = null, embedApi = null, pendingPlay = false, isPlaying = false, lastAdvance = 0;
+let curStart = 0, needSeek = false;
+// Segundo en el que empieza: "estribillo" cae donde suele estar el primer estribillo (~28 % de la canción, entre 0:35 y 1:10)
+function startFor(s){
+  if (S.start !== 'estribillo') return 0;
+  const d = (s.dur || 0) / 1000;
+  let t = d ? Math.min(Math.max(d * 0.28, 35), 70) : 45;
+  if (d && t > d - 20) t = Math.max(0, d - 20);
+  return Math.round(t);
+}
 function loadEmbedApi(){
   if (embedApi) return embedApi;
   embedApi = new Promise(res => {
@@ -353,9 +363,9 @@ function controller(uri){
 }
 async function playSong(i){
   const s = S.songs[i]; if (!s?.uri) return;
-  pendingPlay = true;
+  pendingPlay = true; curStart = startFor(s); needSeek = curStart > 0;
   const c = await controller(s.uri); if (!c) return;
-  c.loadUri(s.uri); // siempre: el reproductor pudo crearse con otra canción
+  c.loadUri(s.uri, false, curStart); // siempre: el reproductor pudo crearse con otra canción
   setTimeout(() => { if (pendingPlay) { pendingPlay = false; c.play(); } }, 1500);
   // Si el navegador bloquea el play automático, avisar
   const playingAt = lastAdvance;
@@ -369,6 +379,11 @@ function onPlayback(e){
   isPlaying = !d.isPaused; renderPlayBtn();
   const s = S.songs[S.current];
   if (!s || d.playingURI && d.playingURI !== s.uri) return;
+  // Saltar a la zona del estribillo (no se puede en las vistas previas de 30 s)
+  if (needSeek && !d.isPaused && d.duration > 31000) {
+    needSeek = false;
+    if (d.position < curStart * 1000 - 2000) { embed.seek(curStart); return; }
+  }
   if (d.duration > 0) $('#nowBar').style.width = Math.min(100, d.position / d.duration * 100) + '%';
   // Solo suenan 30 s: el DJ no tiene sesión de Spotify iniciada en este navegador
   if (d.duration > 0 && d.duration <= 31000 && s.dur > 40000)
@@ -377,7 +392,8 @@ function onPlayback(e){
     $('#playMsg').className = 'msg'; $('#playMsg').textContent = PLAY_TIP;
   }
   if (S.autoNext && !d.isPaused && d.duration > 0 && Date.now() - lastAdvance > 4000) {
-    const lim = S.clip ? Math.min(S.clip * 1000, d.duration - 1200) : d.duration - 1200;
+    const from = d.duration > 31000 ? curStart * 1000 : 0; // la duración se cuenta desde donde empezó
+    const lim = S.clip ? Math.min(from + S.clip * 1000, d.duration - 1200) : d.duration - 1200;
     if (d.position >= lim) nextSong();
   }
 }
@@ -404,7 +420,7 @@ const writePub = () => R?.child('pub').update(pubData()).catch(e => setNet('No s
 async function openDJ(fresh){
   view('dj'); keepAwake();
   $('#djCode').textContent = S.code; $('#tag').textContent = 'DJ · sala ' + S.code;
-  $('#clipSel').value = S.clip; $('#autoNext').checked = S.autoNext;
+  $('#clipSel').value = S.clip; $('#autoNext').checked = S.autoNext; $('#startSel').value = S.start === 'estribillo' ? 'estribillo' : 'inicio';
   renderCellsSel(); renderNow(); renderHistory(); renderPlayers(); renderGame();
   if (S.songs.some(s => s.uri)) controller(S.songs[S.current ?? 0]?.uri || S.songs[0].uri);
   setNet('Abriendo sala…');
@@ -735,7 +751,8 @@ $('#btnPlay').onclick = () => {
   if (S.current == null) return nextSong();
   if (embed) embed.togglePlay();
 };
-$('#btnRestart').onclick = () => { if (embed && S.current != null) { embed.seek(0); embed.resume(); } };
+$('#btnRestart').onclick = () => { if (embed && S.current != null) { embed.seek(curStart); embed.resume(); } };
+$('#startSel').onchange = e => { S.start = e.target.value; saveDJ(); };
 $('#clipSel').onchange = e => { S.clip = +e.target.value; saveDJ(); };
 $('#autoNext').onchange = e => { S.autoNext = e.target.checked; saveDJ(); };
 $('#histSearch').oninput = renderHistory;
