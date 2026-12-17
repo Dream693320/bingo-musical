@@ -185,7 +185,8 @@ details summary{cursor:pointer;color:var(--mute);margin-top:12px}
       <section class="panel">
         <h2>Partida</h2>
         <label for="plUrl" style="margin-top:0">Link público de una playlist o álbum de Spotify</label>
-        <div class="row"><input id="plUrl" placeholder="https://open.spotify.com/playlist/…"><button id="btnLoad">Cargar</button></div>
+        <div class="row"><input id="plUrl" placeholder="https://open.spotify.com/playlist/…"><button id="btnLoad" title="Reemplaza la lista actual">Cargar</button><button id="btnAdd" title="Suma estas canciones a la lista actual">Añadir</button></div>
+        <div class="msg">Spotify deja leer 100 canciones por link. Para más, carga una y pulsa <b>Añadir</b> con las demás (otras playlists o álbumes).</div>
         <details><summary>O escribir la lista a mano</summary>
           <label for="manual">Una canción por línea: Título - Artista</label>
           <textarea id="manual"></textarea>
@@ -333,23 +334,28 @@ function loadEmbedApi(){
   });
   return embedApi;
 }
-async function controller(uri){
-  if (embed) return embed;
-  const api = await loadEmbedApi();
-  if (!api) { $('#playMsg').textContent = 'No se pudo cargar el reproductor de Spotify. Revisa la conexión y recarga.'; return null; }
-  return new Promise(res => api.createController($('#embedEl'), {uri, width:'100%', height:152}, c => {
-    embed = c;
-    c.addListener('ready', () => { if (pendingPlay) { pendingPlay = false; c.play(); } });
-    c.addListener('playback_update', onPlayback);
-    res(c);
-  }));
+let embedMaking = null;
+function controller(uri){
+  if (embed) return Promise.resolve(embed);
+  if (embedMaking) return embedMaking; // ya se está creando: no crear dos
+  embedMaking = (async () => {
+    const api = await loadEmbedApi();
+    const el = $('#embedEl');
+    if (!api || !el) { embedMaking = null; warnPlay('No se pudo cargar el reproductor de Spotify. Revisa la conexión y recarga.'); return null; }
+    return new Promise(res => api.createController(el, {uri, width:'100%', height:152}, c => {
+      embed = c;
+      c.addListener('ready', () => { if (pendingPlay) { pendingPlay = false; c.play(); } });
+      c.addListener('playback_update', onPlayback);
+      res(c);
+    }));
+  })();
+  return embedMaking;
 }
 async function playSong(i){
   const s = S.songs[i]; if (!s?.uri) return;
-  const fresh = !embed;
   pendingPlay = true;
   const c = await controller(s.uri); if (!c) return;
-  if (!fresh) c.loadUri(s.uri);
+  c.loadUri(s.uri); // siempre: el reproductor pudo crearse con otra canción
   setTimeout(() => { if (pendingPlay) { pendingPlay = false; c.play(); } }, 1500);
   // Si el navegador bloquea el play automático, avisar
   const playingAt = lastAdvance;
@@ -480,27 +486,35 @@ function setSongs(songs, name, cover, extra){
   if (songs[0]?.uri) controller(songs[0].uri);
 }
 function plError(t){ const m = $('#plMsg'); m.className = 'msg err'; m.textContent = t; }
-async function loadPlaylist(){
+async function loadPlaylist(append){
   const m = $('#plUrl').value.match(/(playlist|album)[\/:]([A-Za-z0-9]{22})/);
   if (!m) return plError('Pega un link de playlist o álbum de Spotify (open.spotify.com/playlist/…)');
-  $('#plMsg').className = 'msg'; $('#plMsg').textContent = 'Cargando…'; $('#btnLoad').disabled = true;
+  if (append && !S.songs.length) append = false;
+  $('#plMsg').className = 'msg'; $('#plMsg').textContent = 'Cargando…'; $('#btnLoad').disabled = $('#btnAdd').disabled = true;
   try {
     let r;
     try { r = await fetch(`api/playlist?type=${m[1]}&id=${m[2]}`); }
     catch { throw new Error('No se pudo contactar con el servidor. Esto solo funciona con la web publicada (Vercel), no abriendo el archivo.'); }
     let j = null; try { j = await r.json(); } catch {}
     if (!r.ok || !j) throw new Error(j?.error || 'El servidor no ha respondido bien. ¿Está publicada la carpeta api?');
-    const songs = [], seen = new Set();
+    const songs = append ? S.songs.slice() : [], seen = new Set();
+    for (const s of songs) { seen.add(s.uri); seen.add((s.title + '|' + s.artist).toLowerCase()); }
+    const before = songs.length;
     for (const t of j.tracks || []) {
       const k = (t.title + '|' + t.artist).toLowerCase();
       if (!t.uri || seen.has(t.uri) || seen.has(k)) continue;
       seen.add(t.uri); seen.add(k);
       songs.push({uri:String(t.uri), title:String(t.title), artist:String(t.artist), dur:+t.dur || 0});
     }
+    const added = songs.length - before, name = String(j.name || 'Playlist');
+    if (append && !added) throw new Error('Esas canciones ya estaban todas en la lista.');
     if (songs.length < 6) throw new Error('La lista necesita al menos 6 canciones.');
-    setSongs(songs, String(j.name || 'Playlist'), /^https:\/\//.test(j.cover || '') ? j.cover : '', j.capped ? ' (Spotify solo deja leer las 100 primeras)' : '');
+    const capped = j.capped ? ' · de ese link solo se han podido leer 100: añade el resto con otra playlist' : '';
+    if (append) setSongs(songs, S.playlistName + ' + ' + name, S.cover, ` (+${added} añadidas${capped})`);
+    else setSongs(songs, name, /^https:\/\//.test(j.cover || '') ? j.cover : '', capped ? ` (${capped.slice(3)})` : '');
+    $('#plUrl').value = '';
   } catch (e) { plError(e.message || String(e)); }
-  $('#btnLoad').disabled = false;
+  $('#btnLoad').disabled = $('#btnAdd').disabled = false;
 }
 function loadManual(){
   const songs = [], seen = new Set();
@@ -711,7 +725,8 @@ $('#joinForm').onsubmit = e => {
 };
 $('#btnCopyCode').onclick = () => copy(S.code);
 $('#btnCopyLink').onclick = () => copy(BASE + '?sala=' + S.code);
-$('#btnLoad').onclick = e => (S.started && S.played.length) ? confirm2(e.target, loadPlaylist) : loadPlaylist();
+$('#btnLoad').onclick = e => (S.started && S.played.length) ? confirm2(e.target, () => loadPlaylist(false)) : loadPlaylist(false);
+$('#btnAdd').onclick = e => (S.started && S.played.length) ? confirm2(e.target, () => loadPlaylist(true)) : loadPlaylist(true);
 $('#btnManual').onclick = e => (S.started && S.played.length) ? confirm2(e.target, loadManual) : loadManual();
 $('#cellsSel').onchange = () => { $('#gameMsg').textContent = 'Pulsa "Nueva partida" para repartir cartones con ' + $('#cellsSel').value + ' casillas.'; };
 $('#btnNew').onclick = e => (S.started && S.played.length) ? confirm2(e.target, newGame) : newGame();
